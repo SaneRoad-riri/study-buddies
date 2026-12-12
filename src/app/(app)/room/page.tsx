@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Mascot } from "@/components/Mascot";
-import { chime } from "@/lib/chime";
+import { SoundPanel } from "@/components/SoundPanel";
+import { playAlarm } from "@/lib/sound";
 import { logSession } from "@/lib/data";
 import { supabase } from "@/lib/supabase";
 import { fmtMinutes } from "@/lib/time";
@@ -95,7 +96,7 @@ export default function RoomPage() {
   useEffect(() => {
     if (!room) return;
     const key = `${room.phase}-${room.round}`;
-    if (lastPhase.current && lastPhase.current !== key) chime();
+    if (lastPhase.current && lastPhase.current !== key) playAlarm();
     lastPhase.current = key;
   }, [room]);
 
@@ -258,7 +259,8 @@ export default function RoomPage() {
           {toast && <div className="absolute inset-x-0 top-4 mx-auto w-fit rounded-full bg-ink px-4 py-2 text-sm font-bold text-bg shadow-lg">{toast}</div>}
         </section>
 
-        <aside className="card h-fit p-5">
+        <aside className="space-y-6">
+        <div className="card h-fit p-5">
           <p className="font-display text-lg font-bold">In the room ({members.length || 1})</p>
           <ul className="mt-3 space-y-3">
             <li className="flex items-center gap-3">
@@ -273,6 +275,8 @@ export default function RoomPage() {
             ))}
           </ul>
           {others.length === 0 && <p className="mt-4 rounded-2xl bg-softer p-3 text-sm text-muted">It&apos;s just you for now. Send your friends a message to hop in! 📣</p>}
+        </div>
+        <SoundPanel />
         </aside>
       </div>
     </div>

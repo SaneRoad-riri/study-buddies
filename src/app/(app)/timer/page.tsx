@@ -5,7 +5,8 @@ import { Avatar, useMe } from "@/components/AppShell";
 import { Mascot } from "@/components/Mascot";
 import { logSession, useMySessions } from "@/lib/data";
 import { supabase } from "@/lib/supabase";
-import { chime } from "@/lib/chime";
+import { SoundPanel } from "@/components/SoundPanel";
+import { playAlarm } from "@/lib/sound";
 import { fmtMinutes, startOfDay } from "@/lib/time";
 
 type Phase = "focus" | "short" | "long";
@@ -113,7 +114,7 @@ export default function TimerPage() {
       setLeft(s);
       if (s === 0) {
         endAt.current = null; // make sure a finished round is only saved once
-        chime();
+        playAlarm();
         if (phase === "focus") {
           save(focusLen);
           const next = round + 1;
@@ -253,6 +254,7 @@ export default function TimerPage() {
         </section>
 
         <aside className="space-y-6">
+          <SoundPanel />
           <div className="card p-5">
             <p className="text-sm font-bold text-muted">Today</p>
             <p className="font-display text-3xl font-bold">{fmtMinutes(todayMin)}</p>
