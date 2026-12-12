@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import { fmtMinutes, startOfDay } from "@/lib/time";
 
 type Phase = "focus" | "short" | "long";
+const TIMER_KEY = "sb-timer";
 const LABEL: Record<Phase, string> = { focus: "Focus", short: "Short break", long: "Long break" };
 const FOCUS_CHOICES = [15, 25, 45, 60];
 const BREAK: Record<Exclude<Phase, "focus">, number> = { short: 5, long: 15 };
@@ -51,6 +52,45 @@ export default function TimerPage() {
   const channel = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
   const total = (phase === "focus" ? focusLen : BREAK[phase]) * 60;
+
+  // Keep the timer going when you visit other pages or refresh.
+  const restored = useRef(false);
+  useEffect(() => {
+    try {
+      const t = JSON.parse(localStorage.getItem(TIMER_KEY) || "null");
+      if (t) {
+        /* eslint-disable react-hooks/set-state-in-effect */
+        setFocusLen(t.focusLen);
+        setPhase(t.phase);
+        setSubject(t.subject);
+        setRound(t.round);
+        focusStarted.current = t.focusStarted ? new Date(t.focusStarted) : null;
+        if (t.running && t.endAt) {
+          endAt.current = t.endAt;
+          setLeft(Math.max(0, Math.round((t.endAt - Date.now()) / 1000)));
+          setRunning(true);
+        } else setLeft(t.left);
+        /* eslint-enable react-hooks/set-state-in-effect */
+      }
+    } catch {}
+    restored.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!restored.current) return;
+    localStorage.setItem(
+      TIMER_KEY,
+      JSON.stringify({ focusLen, phase, subject, round, left, running, endAt: endAt.current, focusStarted: focusStarted.current?.toISOString() ?? null }),
+    );
+  }, [focusLen, phase, subject, round, left, running]);
+
+  // Warn before closing the tab in the middle of a focus round.
+  useEffect(() => {
+    if (!running || phase !== "focus") return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [running, phase]);
 
   const flash = (msg: string) => {
     setToast(msg);

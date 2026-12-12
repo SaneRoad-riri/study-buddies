@@ -47,7 +47,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const saved = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!loading && !session) router.replace("/");
+    if (!loading && !session) router.replace("/" + window.location.search + window.location.hash);
   }, [loading, session, router]);
 
   useEffect(() => {

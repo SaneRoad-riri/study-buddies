@@ -29,10 +29,3 @@ export function signInWithGoogle() {
     options: { redirectTo: `${window.location.origin}/home` },
   });
 }
-
-export function signInWithEmail(email: string) {
-  return supabase.auth.signInWithOtp({
-    email,
-    options: { emailRedirectTo: `${window.location.origin}/home` },
-  });
-}
