@@ -9,6 +9,7 @@ import { Icon, type IconName } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { ModeToggle } from "@/components/ThemePicker";
 import { useSession } from "@/lib/auth";
+import { type Buddy, TIMER_EVENT, readMyStatus } from "@/lib/presence";
 import { supabase } from "@/lib/supabase";
 import { useTheme } from "@/lib/theme";
 
@@ -29,7 +30,7 @@ export const INVITE_KEY = "sb-invite";
 const NAV: { href: string | null; icon: IconName; label: string; mobile: string | null }[] = [
   { href: "/home", icon: "home", label: "Home", mobile: "Home" },
   { href: "/timer", icon: "timer", label: "Focus timer", mobile: "Focus" },
-  { href: "/room", icon: "room", label: "Study room", mobile: "Room" },
+  { href: "/room", icon: "room", label: "Study call", mobile: "Call" },
   { href: "/leaderboard", icon: "trophy", label: "Leaderboard", mobile: "Ranks" },
   { href: "/progress", icon: "chart", label: "Progress", mobile: null },
   { href: "/profile", icon: "user", label: "Profile", mobile: "Me" },
@@ -40,7 +41,7 @@ const NAV: { href: string | null; icon: IconName; label: string; mobile: string 
   { href: null, icon: "chat", label: "Group chat", mobile: null },
 ];
 
-type Me = { session: Session; profile: Profile; name: string; reloadProfile: () => Promise<void> };
+type Me = { session: Session; profile: Profile; name: string; reloadProfile: () => Promise<void>; buddies: Buddy[] };
 const Ctx = createContext<Me | null>(null);
 export const useMe = () => useContext(Ctx)!;
 
@@ -153,6 +154,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { accent } = useTheme();
   const saved = useRef<string | null>(null);
   const userId = session?.user.id;
+  const [buddies, setBuddies] = useState<Buddy[]>([]);
 
   useEffect(() => {
     if (!loading && !session) router.replace("/" + window.location.search + window.location.hash);
@@ -183,6 +185,46 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(t);
   }, [accent, userId, profile?.member]);
 
+  // Tell the squad what you're doing (studying, on a break or idle) while the site is open.
+  const isMember = !!profile?.member;
+  const pName = profile?.display_name;
+  const pAvatar = profile?.avatar_url;
+  const pEmoji = profile?.avatar_emoji;
+  const pAccent = profile?.accent;
+  useEffect(() => {
+    if (!userId || !isMember) return;
+    const ch = supabase.channel("squad", { config: { presence: { key: userId } } });
+    let last = "";
+    let joined = false;
+    const push = () => {
+      if (!joined) return;
+      const me = { name: pName || "Friend", avatar: pAvatar ?? null, emoji: pEmoji ?? null, accent: pAccent ?? null, ...readMyStatus() };
+      const key = JSON.stringify(me);
+      if (key === last) return;
+      last = key;
+      ch.track(me);
+    };
+    ch.on("presence", { event: "sync" }, () => {
+      const state = ch.presenceState<Omit<Buddy, "key">>();
+      setBuddies(Object.entries(state).map(([key, metas]) => ({ key, ...metas[metas.length - 1] })));
+    }).subscribe((status) => {
+      if (status === "SUBSCRIBED") {
+        joined = true;
+        push();
+      }
+    });
+    const onChange = () => push();
+    window.addEventListener(TIMER_EVENT, onChange);
+    window.addEventListener("storage", onChange);
+    const poll = setInterval(push, 5000); // catches a round ending while you're on another page
+    return () => {
+      clearInterval(poll);
+      window.removeEventListener(TIMER_EVENT, onChange);
+      window.removeEventListener("storage", onChange);
+      supabase.removeChannel(ch);
+    };
+  }, [userId, isMember, pName, pAvatar, pEmoji, pAccent]);
+
   if (loading || !session || !profile) {
     return (
       <div className="grid min-h-screen place-items-center p-6 text-center">
@@ -204,7 +246,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const name = profile.display_name || session.user.email?.split("@")[0] || "friend";
 
   return (
-    <Ctx.Provider value={{ session, profile, name, reloadProfile }}>
+    <Ctx.Provider value={{ session, profile, name, reloadProfile, buddies }}>
       <div className="flex min-h-screen">
         <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col overflow-y-auto border-r-[1.5px] border-line bg-surface p-5 md:flex">
           <Link href="/home" className="mb-6 flex items-center gap-2.5">

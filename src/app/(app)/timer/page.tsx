@@ -5,21 +5,19 @@ import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { logSession, useMySessions } from "@/lib/data";
-import { supabase } from "@/lib/supabase";
 import { SoundPanel } from "@/components/SoundPanel";
 import { playAlarm } from "@/lib/sound";
+import { TIMER_EVENT, TIMER_KEY } from "@/lib/presence";
 import { fmtMinutes, startOfDay } from "@/lib/time";
 
 type Phase = "focus" | "short" | "long";
-const TIMER_KEY = "sb-timer";
 const LABEL: Record<Phase, string> = { focus: "Focus", short: "Short break", long: "Long break" };
 const FOCUS_CHOICES = [15, 25, 45, 60];
 const BREAK: Record<Exclude<Phase, "focus">, number> = { short: 5, long: 15 };
 
-type Buddy = { key: string; name: string; avatar: string | null; emoji: string | null; accent: string | null; subject: string; phase: Phase | "idle" };
 
 export default function TimerPage() {
-  const { session, profile, name } = useMe();
+  const { session, buddies } = useMe();
   const todayStart = useMemo(() => startOfDay(), []);
   const today = useMySessions(session.user.id, todayStart);
   const reloadToday = today.reload;
@@ -33,8 +31,6 @@ export default function TimerPage() {
   const [toast, setToast] = useState("");
   const endAt = useRef<number | null>(null);
   const focusStarted = useRef<Date | null>(null);
-  const [buddies, setBuddies] = useState<Buddy[]>([]);
-  const channel = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
   const total = (phase === "focus" ? focusLen : BREAK[phase]) * 60;
 
@@ -67,6 +63,7 @@ export default function TimerPage() {
       TIMER_KEY,
       JSON.stringify({ focusLen, phase, subject, round, left, running, endAt: endAt.current, focusStarted: focusStarted.current?.toISOString() ?? null }),
     );
+    window.dispatchEvent(new Event(TIMER_EVENT));
   }, [focusLen, phase, subject, round, left, running]);
 
   // Warn before closing the tab in the middle of a focus round.
@@ -137,30 +134,6 @@ export default function TimerPage() {
     };
   }, [left, running, phase]);
 
-  // who's studying right now
-  useEffect(() => {
-    const ch = supabase.channel("focus-room", { config: { presence: { key: session.user.id } } });
-    ch.on("presence", { event: "sync" }, () => {
-      const state = ch.presenceState<Omit<Buddy, "key">>();
-      setBuddies(Object.entries(state).map(([key, metas]) => ({ key, ...metas[0] })));
-    }).subscribe();
-    channel.current = ch;
-    return () => {
-      supabase.removeChannel(ch);
-    };
-  }, [session.user.id]);
-
-  useEffect(() => {
-    channel.current?.track({
-      name,
-      avatar: profile?.avatar_url ?? null,
-      emoji: profile?.avatar_emoji ?? null,
-      accent: profile?.accent ?? null,
-      subject,
-      phase: running ? phase : "idle",
-    });
-  }, [name, profile, subject, running, phase, buddies.length]);
-
   function start() {
     if (phase === "focus" && !focusStarted.current) focusStarted.current = new Date();
     endAt.current = Date.now() + left * 1000;
@@ -184,7 +157,7 @@ export default function TimerPage() {
   const R = 120;
   const C = 2 * Math.PI * R;
   const todayMin = today.rows.reduce((a, r) => a + r.minutes, 0);
-  const others = buddies.filter((b) => b.key !== session.user.id && b.phase !== "idle");
+  const others = buddies.filter((b) => b.key !== session.user.id && b.status !== "idle");
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -281,7 +254,7 @@ export default function TimerPage() {
                     <Avatar name={b.name} url={b.avatar} emoji={b.emoji} accent={b.accent} size={34} />
                     <div className="min-w-0">
                       <p className="truncate font-bold">{b.name}</p>
-                      <p className="flex items-center gap-1 truncate text-xs text-muted"><Icon name={b.phase === "focus" ? "book" : "coffee"} size={13} />{b.phase === "focus" ? b.subject || "Focusing" : "On a break"}</p>
+                      <p className="flex items-center gap-1 truncate text-xs text-muted"><Icon name={b.status === "studying" ? "book" : "coffee"} size={13} />{b.status === "studying" ? b.subject || "Focusing" : "On a break"}</p>
                     </div>
                   </li>
                 ))}

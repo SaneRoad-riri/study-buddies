@@ -39,7 +39,7 @@ const Cheeks = ({ y = 42 }: { y?: number }) => (
   </>
 );
 
-export function CritterFace({ id, size = 40, bg }: { id: string; size?: number; bg?: string }) {
+export function CritterFace({ id, size = 40, bg, sleeping = false }: { id: string; size?: number; bg?: string; sleeping?: boolean }) {
   const c = CRITTERS.find((x) => x.id === id) ?? CRITTERS[0];
   const st = { stroke: INK, strokeWidth: 2.2 };
   let ears = null;
@@ -144,15 +144,25 @@ export function CritterFace({ id, size = 40, bg }: { id: string; size?: number; 
         {extra}
         {c.draw === "frog" ? (
           <>
-            <circle cx="21" cy="22" r="3.2" fill={INK} />
-            <circle cx="43" cy="22" r="3.2" fill={INK} />
+            {sleeping ? (
+              <path d="M18 22q3 3 6 0M40 22q3 3 6 0" stroke={INK} strokeWidth="2.2" fill="none" strokeLinecap="round" />
+            ) : (
+              <>
+                <circle cx="21" cy="22" r="3.2" fill={INK} />
+                <circle cx="43" cy="22" r="3.2" fill={INK} />
+              </>
+            )}
             <path d="M24 42q8 6 16 0" stroke={INK} strokeWidth="2.2" fill="none" strokeLinecap="round" />
             <Cheeks y={40} />
           </>
         ) : (
           <>
-            <Eyes y={c.draw === "owl" ? 35 : 36} gap={c.draw === "owl" ? 8 : 8} light={c.draw === "panda"} />
-            {c.draw === "panda" && (
+            {sleeping ? (
+              <path d={`M21 36q3 3 6 0M37 36q3 3 6 0`} stroke={c.draw === "panda" ? "#fff" : INK} strokeWidth="2.2" fill="none" strokeLinecap="round" />
+            ) : (
+              <Eyes y={c.draw === "owl" ? 35 : 36} gap={8} light={c.draw === "panda"} />
+            )}
+            {c.draw === "panda" && !sleeping && (
               <>
                 <circle cx="24" cy="36" r="2.2" fill="#fff" />
                 <circle cx="40" cy="36" r="2.2" fill="#fff" />

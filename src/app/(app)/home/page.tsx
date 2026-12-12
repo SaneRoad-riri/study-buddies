@@ -63,7 +63,7 @@ export default function Home() {
             </div>
             <div className="mt-6 flex flex-wrap gap-3">
               <Link href="/timer" className="btn btn-primary"><Icon name="play" size={18} /> Start focusing</Link>
-              <Link href="/room" className="btn btn-ghost"><Icon name="room" size={18} /> Study together</Link>
+              <Link href="/room" className="btn btn-ghost"><Icon name="room" size={18} /> Join the call</Link>
             </div>
           </div>
           <div className="floaty self-center"><Mascot size={120} /></div>
