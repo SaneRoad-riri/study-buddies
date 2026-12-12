@@ -220,6 +220,34 @@ const PATHS = {
   pin: <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11zM12 12.3a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6z" style={S} />,
   chevLeft: <path d="M14.5 6 8.5 12l6 6" />,
   chevRight: <path d="m9.5 6 6 6-6 6" />,
+  expand: <path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15" />,
+  shrink: <path d="M9 4.5V9H4.5M19.5 9H15V4.5M15 19.5V15h4.5M4.5 15H9v4.5" />,
+  sidebar: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
+      <path d="M9.5 4.5v15" />
+      <path d="M5.5 8h2M5.5 11h2" />
+    </>
+  ),
+  reply: <path d="M10 6.5 4.5 12l5.5 5.5M4.5 12h9a6 6 0 0 1 6 6v.5" />,
+  edit: (
+    <>
+      <path d="M15.5 5.5 18.5 8.5 9 18l-4 1 1-4z" style={S} />
+      <path d="M13.5 7.5l3 3" />
+    </>
+  ),
+  share: (
+    <>
+      <path d="M8 10.5H6.5A1.5 1.5 0 0 0 5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12a1.5 1.5 0 0 0-1.5-1.5H16" style={S} />
+      <path d="M12 14V3.5M8.5 7 12 3.5 15.5 7" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" style={S} />
+      <circle cx="12" cy="12" r="2.8" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof PATHS;

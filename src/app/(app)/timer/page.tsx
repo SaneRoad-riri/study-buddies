@@ -14,7 +14,7 @@ type Phase = "focus" | "short" | "long";
 const LABEL: Record<Phase, string> = { focus: "Focus", short: "Short break", long: "Long break" };
 const FOCUS_CHOICES = [15, 25, 45, 60];
 const BREAK: Record<Exclude<Phase, "focus">, number> = { short: 5, long: 15 };
-
+const AUTO_KEY = "sb-focusmode"; // "1" = open focus mode by itself when a round starts
 
 export default function TimerPage() {
   const { session, buddies } = useMe();
@@ -29,6 +29,8 @@ export default function TimerPage() {
   const [left, setLeft] = useState(25 * 60); // seconds
   const [round, setRound] = useState(0); // finished focus rounds this sitting
   const [toast, setToast] = useState("");
+  const [zen, setZen] = useState(false); // full-screen focus mode
+  const [autoZen, setAutoZen] = useState(false);
   const endAt = useRef<number | null>(null);
   const focusStarted = useRef<Date | null>(null);
 
@@ -55,6 +57,8 @@ export default function TimerPage() {
       }
     } catch {}
     restored.current = true;
+     
+    setAutoZen(localStorage.getItem(AUTO_KEY) === "1");
   }, []);
 
   useEffect(() => {
@@ -138,6 +142,20 @@ export default function TimerPage() {
     if (phase === "focus" && !focusStarted.current) focusStarted.current = new Date();
     endAt.current = Date.now() + left * 1000;
     setRunning(true);
+    if (autoZen && phase === "focus") openZen();
+  }
+  function openZen() {
+    setZen(true);
+    // Real full screen hides the browser bars and other tabs too. Not every phone allows it, which is fine.
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  }
+  function closeZen() {
+    setZen(false);
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  }
+  function toggleAutoZen(on: boolean) {
+    setAutoZen(on);
+    localStorage.setItem(AUTO_KEY, on ? "1" : "0");
   }
   function pause() {
     setRunning(false);
@@ -222,10 +240,32 @@ export default function TimerPage() {
             {(running || left < total) && (
               <button onClick={stopAndSave} className="btn btn-ghost">{phase === "focus" ? <><Icon name="stop" size={16} /> Stop &amp; save</> : <><Icon name="skip" size={16} /> Skip break</>}</button>
             )}
+            <button onClick={openZen} className="btn btn-ghost"><Icon name="expand" size={16} /> Focus mode</button>
           </div>
+          <label className="mx-auto mt-4 flex w-fit cursor-pointer items-center gap-2 text-sm font-semibold text-muted">
+            <input type="checkbox" checked={autoZen} onChange={(e) => toggleAutoZen(e.target.checked)} className="size-4 accent-[var(--accent)]" />
+            Open focus mode when I start
+          </label>
 
           {toast && <div className="absolute inset-x-0 top-4 mx-auto w-fit rounded-full bg-ink px-4 py-2 text-sm font-bold text-bg shadow-lg">{toast}</div>}
         </section>
+
+        {zen && (
+          <FocusMode
+            time={`${mm}:${ss}`}
+            pct={pct}
+            phase={phase}
+            round={(round % 4) + 1}
+            subject={subject}
+            running={running}
+            started={left < total}
+            toast={toast}
+            onStart={start}
+            onPause={pause}
+            onStop={stopAndSave}
+            onClose={closeZen}
+          />
+        )}
 
         <aside className="space-y-6">
           <SoundPanel />
@@ -263,6 +303,107 @@ export default function TimerPage() {
           </div>
         </aside>
       </div>
+    </div>
+  );
+}
+
+/** Full-screen, distraction-free view of the timer: just the clock, what you're studying and the controls. */
+function FocusMode(p: {
+  time: string;
+  pct: number;
+  phase: Phase;
+  round: number;
+  subject: string;
+  running: boolean;
+  started: boolean;
+  toast: string;
+  onStart: () => void;
+  onPause: () => void;
+  onStop: () => void;
+  onClose: () => void;
+}) {
+  const { onClose, running, onStart, onPause } = p;
+  const [calm, setCalm] = useState(false); // hide the controls after a few still seconds
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      if (e.key === " " && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault();
+        if (running) onPause();
+        else onStart();
+      }
+    };
+    window.addEventListener("keydown", key);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", key);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose, running, onStart, onPause]);
+
+  useEffect(() => {
+    if (!running) return;
+    let t = setTimeout(() => setCalm(true), 4000);
+    const wake = () => {
+      setCalm(false);
+      clearTimeout(t);
+      t = setTimeout(() => setCalm(true), 4000);
+    };
+    window.addEventListener("pointermove", wake);
+    window.addEventListener("pointerdown", wake);
+    window.addEventListener("keydown", wake);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("keydown", wake);
+    };
+  }, [running]);
+  const hidden = calm && running;
+
+  return (
+    <div
+      role="dialog"
+      aria-label="Focus mode"
+      className={`fixed inset-0 z-[70] flex flex-col items-center justify-center overflow-hidden px-6 text-center ${hidden ? "cursor-none" : ""}`}
+      style={{ background: p.phase === "focus" ? "radial-gradient(circle at 50% 35%, var(--softer), var(--bg) 70%)" : "radial-gradient(circle at 50% 35%, var(--mint), var(--bg) 75%)" }}
+    >
+      <button
+        onClick={onClose}
+        className={`btn btn-ghost absolute right-4 top-4 transition-opacity duration-500 sm:right-6 sm:top-6 ${hidden ? "pointer-events-none opacity-0" : ""}`}
+      >
+        <Icon name="shrink" size={16} /> Exit focus mode
+      </button>
+
+      <div className={running ? "floaty" : ""}>
+        <Mascot size={72} mood={p.phase === "focus" ? (running ? "happy" : "wow") : "sleepy"} />
+      </div>
+      <p className="mt-4 text-sm font-bold uppercase tracking-[0.2em] text-accent-ink">
+        {LABEL[p.phase]} · round {p.round} of 4
+      </p>
+      <p className="font-display text-[clamp(5rem,22vw,14rem)] font-bold leading-none tabular-nums">{p.time}</p>
+      {p.phase === "focus" && p.subject && <p className="mt-2 max-w-xl truncate text-xl font-semibold text-muted">{p.subject}</p>}
+      {p.phase !== "focus" && <p className="mt-2 text-xl font-semibold text-muted">Stretch, drink some water, rest your eyes.</p>}
+
+      <div className="mt-8 h-2 w-full max-w-md overflow-hidden rounded-full bg-soft">
+        <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${Math.round(p.pct * 100)}%` }} />
+      </div>
+
+      <div className={`mt-10 flex flex-wrap justify-center gap-3 transition-opacity duration-500 ${hidden ? "pointer-events-none opacity-0" : ""}`}>
+        {running ? (
+          <button onClick={onPause} className="btn btn-primary min-w-36"><Icon name="pause" size={18} /> Pause</button>
+        ) : (
+          <button onClick={onStart} className="btn btn-primary min-w-36"><Icon name="play" size={18} /> {p.started ? "Resume" : "Start"}</button>
+        )}
+        {p.started && (
+          <button onClick={p.onStop} className="btn btn-ghost">{p.phase === "focus" ? <><Icon name="stop" size={16} /> Stop &amp; save</> : <><Icon name="skip" size={16} /> Skip break</>}</button>
+        )}
+      </div>
+      <p className={`mt-4 text-xs text-muted transition-opacity duration-500 ${hidden ? "opacity-0" : ""}`}>Space to pause or resume · Esc to leave</p>
+
+      {p.toast && <div className="absolute inset-x-0 bottom-8 mx-auto w-fit rounded-full bg-ink px-4 py-2 text-sm font-bold text-bg shadow-lg">{p.toast}</div>}
     </div>
   );
 }

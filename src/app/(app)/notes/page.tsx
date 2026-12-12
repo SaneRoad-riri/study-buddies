@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
+import { ShareButton, useOpenParam } from "@/components/Share";
 import { AiBox, SubjectPicker, Empty, Field, Loading, Modal, PageHeader, ScopeToggle, SearchBox, SubjectTag, timeAgo } from "@/components/ui";
 import { aiGenerate, saveDraft } from "@/lib/ai";
 import { useMembers } from "@/lib/data";
@@ -276,6 +277,11 @@ export default function NotesPage() {
   }
 
   const author = (id: string) => members.get(id);
+  const openById = useCallback((id: number) => {
+    const n = notes?.find((x) => x.id === id);
+    if (n) setViewing(n);
+  }, [notes]);
+  useOpenParam(notes !== null, openById);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -332,6 +338,7 @@ export default function NotesPage() {
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
               <SubjectTag subject={viewing.subject} />
               <span>by {author(viewing.author_id)?.display_name || "Friend"} · {timeAgo(viewing.updated_at)}</span>
+              <ShareButton className="ml-auto" card={{ kind: "note", id: viewing.id, title: viewing.title, sub: [viewing.subject, `by ${author(viewing.author_id)?.display_name || "Friend"}`].filter(Boolean).join(" · ") }} />
             </div>
             {viewing.file_path && (
               <button onClick={() => openFile(viewing.file_path!)} className="mt-4 flex w-full items-center gap-3 rounded-2xl bg-softer px-4 py-3 text-left font-semibold hover:bg-soft">

@@ -33,6 +33,7 @@ export type Profile = {
 
 const PROFILE_COLS = "id, display_name, avatar_url, avatar_emoji, accent, weekly_goal, member, is_admin, notify, streak_reminder, reminder_hour, quiet_start, quiet_end";
 export const INVITE_KEY = "sb-invite";
+const SIDEBAR_KEY = "sb-sidebar";
 
 const NAV: { href: string; icon: IconName; label: string; mobile: string | null }[] = [
   { href: "/home", icon: "home", label: "Home", mobile: "Home" },
@@ -163,6 +164,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const userId = session?.user.id;
   const [buddies, setBuddies] = useState<Buddy[]>([]);
   const unread = useUnread(userId, !!profile?.member, path);
+  const [mini, setMini] = useState(() => typeof window !== "undefined" && localStorage.getItem(SIDEBAR_KEY) === "mini");
+  const toggleMini = () => {
+    setMini((m) => {
+      localStorage.setItem(SIDEBAR_KEY, m ? "full" : "mini");
+      return !m;
+    });
+  };
 
   useEffect(() => {
     // keeps notifications working for people who turned them on
@@ -261,28 +269,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <Ctx.Provider value={{ session, profile, name, reloadProfile, buddies }}>
       <div className="flex min-h-screen">
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col overflow-y-auto border-r-[1.5px] border-line bg-surface p-5 md:flex">
-          <Link href="/home" className="mb-6 flex items-center gap-2.5">
-            <div className="rounded-2xl bg-softer p-1"><Mascot size={34} /></div>
-            <span className="font-display text-xl font-bold">study buddies</span>
-          </Link>
+        <aside
+          className={`sticky top-0 hidden h-screen shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r-[1.5px] border-line bg-surface transition-[width] duration-200 md:flex ${mini ? "w-[84px] px-3 py-5" : "w-64 p-5"}`}
+        >
+          <div className={`mb-6 flex items-center ${mini ? "flex-col gap-3" : "gap-2"}`}>
+            <Link href="/home" className="flex min-w-0 items-center gap-2.5" title="Home">
+              <div className="rounded-2xl bg-softer p-1"><Mascot size={34} /></div>
+              {!mini && <span className="truncate font-display text-lg font-bold">study buddies</span>}
+            </Link>
+            <button
+              onClick={toggleMini}
+              aria-label={mini ? "Expand sidebar" : "Collapse sidebar"}
+              title={mini ? "Expand sidebar" : "Collapse sidebar"}
+              className={`grid size-9 place-items-center rounded-xl text-muted transition hover:bg-softer hover:text-ink ${mini ? "" : "ml-auto"}`}
+            >
+              <Icon name="sidebar" size={20} />
+            </button>
+          </div>
           <nav className="flex flex-col gap-0.5">
             {NAV.map((n) => (
               <Link
                 key={n.label}
                 href={n.href}
-                className={`flex items-center gap-3 rounded-2xl px-4 py-2.5 font-semibold transition ${
+                title={mini ? n.label : undefined}
+                aria-label={mini ? n.label : undefined}
+                className={`relative flex items-center gap-3 rounded-2xl py-2.5 font-semibold transition ${mini ? "justify-center px-0" : "px-4"} ${
                   path === n.href ? "bg-soft text-accent-ink" : "text-muted hover:bg-softer hover:text-ink"
                 }`}
               >
                 <Icon name={n.icon} />
-                {n.label}
-                {n.href === "/chat" && unread > 0 && <Badge n={unread} className="ml-auto" />}
+                {!mini && n.label}
+                {n.href === "/chat" && unread > 0 && <Badge n={unread} className={mini ? "absolute right-2 top-0.5" : "ml-auto"} />}
               </Link>
             ))}
           </nav>
-          <button onClick={() => supabase.auth.signOut()} className="mt-auto rounded-2xl px-4 py-2.5 text-left font-semibold text-muted hover:bg-softer">
-            <span className="flex items-center gap-3"><Icon name="logout" /> Sign out</span>
+          <button
+            onClick={() => supabase.auth.signOut()}
+            title={mini ? "Sign out" : undefined}
+            aria-label={mini ? "Sign out" : undefined}
+            className={`mt-auto rounded-2xl py-2.5 text-left font-semibold text-muted hover:bg-softer ${mini ? "px-0" : "px-4"}`}
+          >
+            <span className={`flex items-center gap-3 ${mini ? "justify-center" : ""}`}><Icon name="logout" />{!mini && " Sign out"}</span>
           </button>
         </aside>
 

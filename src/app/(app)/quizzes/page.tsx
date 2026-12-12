@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ShareButton, useOpenParam } from "@/components/Share";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon, RankBadge } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
@@ -278,6 +279,12 @@ export default function QuizzesPage() {
     const questions = await loadQuestions(quiz.id);
     setTaking((t) => ({ quiz, questions, key: (t?.key ?? 0) + 1 }));
   }
+  const openById = useCallback((id: number) => {
+    const z = quizzes?.find((x) => x.id === id);
+    if (z && (z.questions[0]?.count ?? 0) > 0) take(z);
+  }, [quizzes]);  
+  useOpenParam(quizzes !== null, openById);
+
   async function remove(id: number) {
     await supabase.from("quizzes").delete().eq("id", id);
     setConfirmDel(null);
@@ -323,9 +330,10 @@ export default function QuizzesPage() {
                     <span className="truncate font-semibold">{a?.display_name || "Friend"}</span>
                   </div>
                   <button onClick={() => take(z)} disabled={!n} className="btn btn-primary mt-4 py-2 disabled:opacity-50"><Icon name="play" size={16} /> {best ? "Try again" : "Take quiz"}</button>
-                  {z.owner_id === session.user.id && (
-                    <div className="mt-3 flex justify-end gap-3 text-xs font-bold text-muted">
-                      {confirmDel === z.id ? (
+                  <div className="mt-3 flex items-center justify-end gap-3 text-xs font-bold text-muted">
+                    <ShareButton small up className="mr-auto" card={{ kind: "quiz", id: z.id, title: z.title, sub: [z.subject, `${n} question${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ") }} />
+                    {z.owner_id === session.user.id &&
+                      (confirmDel === z.id ? (
                         <>
                           <span>Delete quiz?</span>
                           <button onClick={() => remove(z.id)} className="text-red-500 underline">Delete</button>
@@ -336,9 +344,8 @@ export default function QuizzesPage() {
                           <button onClick={() => setEditing(z)} className="underline">Edit</button>
                           <button onClick={() => setConfirmDel(z.id)} className="underline">Delete</button>
                         </>
-                      )}
-                    </div>
-                  )}
+                      ))}
+                  </div>
                 </div>
               );
             })}

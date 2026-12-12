@@ -1,16 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
+import { CARD_META, CardView, type CardKind, type ChatCard, cleanCard } from "@/components/Share";
 import { useMembers } from "@/lib/data";
 import { notifyChat } from "@/lib/push";
 import { supabase } from "@/lib/supabase";
 
-type Message = { id: number; user_id: string; body: string; created_at: string };
+type Message = { id: number; user_id: string; body: string; created_at: string; reply_to: number | null; card: ChatCard | null; edited_at: string | null };
+type Quote = Pick<Message, "id" | "user_id" | "body" | "card">;
 
+const COLS = "id, user_id, body, created_at, reply_to, card, edited_at";
 const LIMIT = 150;
+const TYPING_MS = 4000;
 
 function Linkified({ text }: { text: string }) {
   const parts = text.split(/(https?:\/\/[^\s]+|@[\p{L}\p{N}_]+)/gu);
@@ -38,24 +42,39 @@ function dayLabel(d: Date) {
   return d.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
 }
 
+const snippet = (m: Quote) => m.body.trim() || (m.card ? `${CARD_META[m.card.kind]?.label ?? "Shared"}: ${m.card.title}` : "");
+
+const names = (list: string[]) => (list.length <= 2 ? list.join(" and ") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
+
 export default function Chat() {
-  const { session, buddies } = useMe();
+  const { session, buddies, name: myName } = useMe();
   const me = session.user.id;
   const members = useMembers();
   const [msgs, setMsgs] = useState<Message[]>([]);
+  const [quotes, setQuotes] = useState<Map<number, Quote>>(new Map()); // replied-to messages older than the loaded ones
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [editing, setEditing] = useState<Message | null>(null);
+  const [card, setCard] = useState<ChatCard | null>(null);
+  const [picker, setPicker] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null); // tapped bubble on phones shows its actions
+  const [flashId, setFlashId] = useState<number | null>(null);
+  const [typing, setTyping] = useState<Map<string, number>>(new Map());
+  const [readAt, setReadAt] = useState<Map<string, string>>(new Map());
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
+  const live = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const lastTyping = useRef(0);
 
   useEffect(() => {
     let alive = true;
     supabase
       .from("messages")
-      .select("id, user_id, body, created_at")
+      .select(COLS)
       .order("created_at", { ascending: false })
       .limit(LIMIT)
       .then(({ data }) => {
@@ -63,28 +82,113 @@ export default function Chat() {
         setMsgs(((data ?? []) as Message[]).reverse());
         setLoading(false);
       });
+    supabase
+      .from("profiles")
+      .select("id, chat_read_at")
+      .eq("member", true)
+      .then(({ data }) => {
+        if (alive) setReadAt(new Map((data ?? []).filter((p) => p.chat_read_at).map((p) => [p.id as string, p.chat_read_at as string])));
+      });
     const ch = supabase
       .channel(`chat-${Math.random().toString(36).slice(2)}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (p) => {
         const m = p.new as Message;
         setMsgs((cur) => (cur.some((x) => x.id === m.id) ? cur : [...cur, m].slice(-LIMIT * 2)));
+        setTyping((t) => {
+          if (!t.has(m.user_id)) return t;
+          const n = new Map(t);
+          n.delete(m.user_id);
+          return n;
+        });
+      })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages" }, (p) => {
+        const m = p.new as Message;
+        setMsgs((cur) => cur.map((x) => (x.id === m.id ? { ...x, ...m } : x)));
       })
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "messages" }, (p) => {
         const id = (p.old as { id?: number }).id;
         setMsgs((cur) => cur.filter((x) => x.id !== id));
       })
       .subscribe();
+
+    // "typing..." and "seen" travel over a light broadcast channel, nothing is stored for typing
+    const lv = supabase
+      .channel("chat-live")
+      .on("broadcast", { event: "typing" }, ({ payload }) => {
+        const id = (payload as { id?: string }).id;
+        if (id && id !== me) setTyping((t) => new Map(t).set(id, Date.now()));
+      })
+      .on("broadcast", { event: "stop" }, ({ payload }) => {
+        const id = (payload as { id?: string }).id;
+        if (id) setTyping((t) => { const n = new Map(t); n.delete(id); return n; });
+      })
+      .on("broadcast", { event: "seen" }, ({ payload }) => {
+        const { id, at } = payload as { id?: string; at?: string };
+        if (id && at) setReadAt((r) => new Map(r).set(id, at));
+      })
+      .subscribe();
+    live.current = lv;
     return () => {
       alive = false;
+      live.current = null;
       supabase.removeChannel(ch);
+      supabase.removeChannel(lv);
     };
-  }, []);
+  }, [me]);
+
+  // forget typing friends who went quiet
+  useEffect(() => {
+    if (typing.size === 0) return;
+    const id = setInterval(() => {
+      setTyping((t) => {
+        const now = Date.now();
+        const n = new Map([...t].filter(([, at]) => now - at < TYPING_MS));
+        return n.size === t.size ? t : n;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [typing.size]);
+
+  // you've seen everything that's on screen: save it and tell the others
+  const newest = msgs[msgs.length - 1];
+  useEffect(() => {
+    if (loading) return;
+    const mark = () => {
+      if (document.visibilityState !== "visible") return;
+      const at = new Date().toISOString();
+      setReadAt((r) => new Map(r).set(me, at));
+      supabase.from("profiles").update({ chat_read_at: at }).eq("id", me).then(() => {});
+      live.current?.send({ type: "broadcast", event: "seen", payload: { id: me, at } });
+    };
+    const t = setTimeout(mark, 600);
+    document.addEventListener("visibilitychange", mark);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener("visibilitychange", mark);
+    };
+  }, [loading, newest?.id, me]);
+
+  // replies to messages older than the loaded ones
+  useEffect(() => {
+    const have = new Set(msgs.map((m) => m.id));
+    const missing = [...new Set(msgs.map((m) => m.reply_to).filter((id): id is number => !!id && !have.has(id) && !quotes.has(id)))];
+    if (!missing.length) return;
+    supabase
+      .from("messages")
+      .select("id, user_id, body, card")
+      .in("id", missing)
+      .then(({ data }) => setQuotes((q) => { const n = new Map(q); for (const m of (data ?? []) as Quote[]) n.set(m.id, m); return n; }));
+  }, [msgs, quotes]);
 
   // keep the newest message in view, unless you scrolled up to read
   useEffect(() => {
     const el = list.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [msgs]);
+  }, [msgs, typing.size]);
+
+  const byId = useMemo(() => new Map(msgs.map((m) => [m.id, m])), [msgs]);
+  const quoteOf = (id: number): Quote | undefined => byId.get(id) ?? quotes.get(id);
+  const nameOf = (id: string) => (id === me ? "You" : members.get(id)?.display_name?.split(" ")[0] || "Friend");
 
   const mentionQuery = /(?:^|\s)@([\p{L}\p{N}_]*)$/u.exec(text)?.[1]?.toLowerCase() ?? null;
   const suggestions =
@@ -96,16 +200,81 @@ export default function Chat() {
     box.current?.focus();
   }
 
+  function onType(v: string) {
+    setText(v);
+    if (editing) return;
+    const now = Date.now();
+    if (v.trim() && now - lastTyping.current > 2000) {
+      lastTyping.current = now;
+      live.current?.send({ type: "broadcast", event: "typing", payload: { id: me, name: myName } });
+    }
+  }
+  function stopTyping() {
+    if (!lastTyping.current) return;
+    lastTyping.current = 0;
+    live.current?.send({ type: "broadcast", event: "stop", payload: { id: me } });
+  }
+
+  function startReply(m: Message) {
+    setEditing(null);
+    setReplyTo(m);
+    setSelected(null);
+    box.current?.focus();
+  }
+  function startEdit(m: Message) {
+    setReplyTo(null);
+    setCard(null);
+    setEditing(m);
+    setText(m.body);
+    setSelected(null);
+    setTimeout(() => box.current?.focus(), 0);
+  }
+  function cancelCompose() {
+    if (editing) setText("");
+    setEditing(null);
+    setReplyTo(null);
+  }
+
+  const jumpTo = useCallback((id: number) => {
+    const el = document.getElementById(`msg-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setFlashId(id);
+    setTimeout(() => setFlashId((f) => (f === id ? null : f)), 1600);
+  }, []);
+
   async function send(e?: React.FormEvent) {
     e?.preventDefault();
     const body = text.trim();
-    if (!body || sending) return;
-    setSending(true);
+    if (sending) return;
     setError("");
-    const { data, error } = await supabase.from("messages").insert({ body: body.slice(0, 2000) }).select("id, user_id, body, created_at").single();
+
+    if (editing) {
+      if (!body && !editing.card) return;
+      if (body === editing.body.trim()) return cancelCompose();
+      setSending(true);
+      const { data, error } = await supabase.from("messages").update({ body: body.slice(0, 2000) }).eq("id", editing.id).select(COLS).single();
+      setSending(false);
+      if (error) return setError("Couldn't save the edit. Try again.");
+      const m = data as Message;
+      setMsgs((cur) => cur.map((x) => (x.id === m.id ? m : x)));
+      setEditing(null);
+      setText("");
+      return;
+    }
+
+    if (!body && !card) return;
+    setSending(true);
+    const row: Record<string, unknown> = { body: body.slice(0, 2000) };
+    if (replyTo) row.reply_to = replyTo.id;
+    if (card) row.card = cleanCard(card);
+    const { data, error } = await supabase.from("messages").insert(row).select(COLS).single();
     setSending(false);
     if (error) return setError("Couldn't send. Check your connection and try again.");
     setText("");
+    setReplyTo(null);
+    setCard(null);
+    stopTyping();
     stick.current = true;
     const m = data as Message;
     notifyChat(m.id);
@@ -116,9 +285,19 @@ export default function Chat() {
     if (!confirm("Delete this message?")) return;
     const { error } = await supabase.from("messages").delete().eq("id", id);
     if (!error) setMsgs((cur) => cur.filter((x) => x.id !== id));
+    setSelected(null);
   }
 
   const online = buddies.length;
+  const typers = [...typing.keys()].map(nameOf);
+
+  // "Seen by" under the newest message
+  const seenBy = newest
+    ? [...readAt.entries()]
+        .filter(([id, at]) => id !== me && id !== newest.user_id && members.has(id) && new Date(at).getTime() >= new Date(newest.created_at).getTime())
+        .map(([id]) => id)
+    : [];
+  const everyoneElse = [...members.keys()].filter((id) => id !== me && id !== newest?.user_id).length;
 
   return (
     <div className="mx-auto flex h-[calc(100dvh-12rem)] max-w-4xl flex-col md:h-[calc(100dvh-7rem)]">
@@ -161,12 +340,16 @@ export default function Chat() {
             const prev = msgs[i - 1];
             const d = new Date(m.created_at);
             const newDay = !prev || new Date(prev.created_at).toDateString() !== d.toDateString();
-            const grouped = !newDay && prev.user_id === m.user_id && d.getTime() - new Date(prev.created_at).getTime() < 5 * 60000;
+            const grouped = !newDay && !m.reply_to && prev.user_id === m.user_id && d.getTime() - new Date(prev.created_at).getTime() < 5 * 60000;
             const mine = m.user_id === me;
             const who = members.get(m.user_id);
             const name = who?.display_name || "Friend";
+            const q = m.reply_to ? quoteOf(m.reply_to) : null;
+            const showActions = selected === m.id;
+            const next = msgs[i + 1];
+            const lastOfRun = !next || next.user_id !== m.user_id || !!next.reply_to || new Date(next.created_at).getTime() - d.getTime() >= 5 * 60000;
             return (
-              <div key={m.id}>
+              <div key={m.id} id={`msg-${m.id}`}>
                 {newDay && (
                   <div className="my-3 flex items-center gap-3 text-xs font-bold text-muted">
                     <span className="h-px flex-1 bg-line" />
@@ -180,27 +363,88 @@ export default function Chat() {
                   </div>
                   <div className={`flex max-w-[78%] flex-col ${mine ? "items-end" : "items-start"}`}>
                     {!mine && !grouped && <span className="mb-0.5 ml-1 text-xs font-bold text-muted">{name}</span>}
-                    <div className="flex items-center gap-1.5">
-                      {mine && (
-                        <button onClick={() => remove(m.id)} className="rounded-full p-1 text-muted opacity-0 transition hover:text-red-500 focus:opacity-100 group-hover:opacity-100" aria-label="Delete message">
-                          <Icon name="trash" size={15} />
-                        </button>
-                      )}
+                    {m.reply_to && (
+                      <button
+                        type="button"
+                        onClick={() => jumpTo(m.reply_to!)}
+                        className={`mb-0.5 flex max-w-full items-center gap-1.5 rounded-2xl border-l-[3px] border-accent bg-softer/70 px-3 py-1 text-left text-xs text-muted hover:bg-soft ${mine ? "mr-1" : "ml-1"}`}
+                      >
+                        <Icon name="reply" size={12} className="shrink-0" />
+                        <span className="min-w-0 truncate">
+                          {q ? <><b className="text-ink">{nameOf(q.user_id)}</b>: {snippet(q)}</> : "Original message was deleted"}
+                        </span>
+                      </button>
+                    )}
+                    <div className={`flex max-w-full items-center gap-1 ${mine ? "flex-row-reverse" : ""}`}>
                       <div
                         title={d.toLocaleString()}
-                        className={`whitespace-pre-wrap break-words rounded-3xl px-4 py-2 ${mine ? "rounded-br-lg bg-accent text-white" : "rounded-bl-lg bg-softer"}`}
+                        onClick={() => setSelected((s) => (s === m.id ? null : m.id))}
+                        className={`min-w-0 whitespace-pre-wrap break-words rounded-3xl px-4 py-2 transition-shadow ${mine ? "rounded-br-lg bg-accent text-white" : "rounded-bl-lg bg-softer"} ${
+                          flashId === m.id ? "ring-4 ring-accent/40" : ""
+                        } ${m.card ? "space-y-1.5 px-2 py-2" : ""}`}
                       >
-                        <Linkified text={m.body} />
+                        {m.card && <CardView card={m.card} mine={mine} />}
+                        {m.body.trim() && <div className={m.card ? "px-2 pb-0.5" : ""}><Linkified text={m.body} /></div>}
+                      </div>
+                      <div className={`shrink-0 items-center ${showActions ? "flex" : "hidden group-hover:flex"}`}>
+                        <button onClick={() => startReply(m)} className="rounded-full p-1.5 text-muted hover:bg-softer hover:text-ink" aria-label="Reply" title="Reply">
+                          <Icon name="reply" size={15} />
+                        </button>
+                        {mine && (
+                          <>
+                            <button onClick={() => startEdit(m)} className="rounded-full p-1.5 text-muted hover:bg-softer hover:text-ink" aria-label="Edit message" title="Edit">
+                              <Icon name="edit" size={15} />
+                            </button>
+                            <button onClick={() => remove(m.id)} className="rounded-full p-1.5 text-muted hover:bg-softer hover:text-red-500" aria-label="Delete message" title="Delete">
+                              <Icon name="trash" size={15} />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
-                    {!msgs[i + 1] || msgs[i + 1].user_id !== m.user_id || new Date(msgs[i + 1].created_at).getTime() - d.getTime() >= 5 * 60000 ? (
-                      <span className="mx-1 mt-0.5 text-[11px] text-muted">{d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>
-                    ) : null}
+                    {(lastOfRun || m.edited_at) && (
+                      <span className="mx-1 mt-0.5 text-[11px] text-muted">
+                        {lastOfRun && d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+                        {lastOfRun && m.edited_at && " · "}
+                        {m.edited_at && <span title={`Edited ${new Date(m.edited_at).toLocaleString()}`}>edited</span>}
+                      </span>
+                    )}
+                    {m === newest && (seenBy.length > 0 || mine) && (
+                      <div className={`mx-1 mt-1 flex items-center gap-1.5 text-[11px] font-semibold text-muted ${mine ? "flex-row-reverse" : ""}`} data-testid="seen-by">
+                        {seenBy.length > 0 ? (
+                          <>
+                            <div className="flex -space-x-1.5">
+                              {seenBy.slice(0, 5).map((id) => {
+                                const p = members.get(id);
+                                return (
+                                  <div key={id} className="rounded-full ring-2 ring-surface" title={p?.display_name || "Friend"}>
+                                    <Avatar name={p?.display_name || "?"} url={p?.avatar_url} emoji={p?.avatar_emoji} accent={p?.accent} size={16} />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            <span>{seenBy.length >= everyoneElse && everyoneElse > 1 ? "Seen by everyone" : `Seen by ${names(seenBy.map(nameOf))}`}</span>
+                          </>
+                        ) : (
+                          <span>Sent</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
             );
           })}
+          {typers.length > 0 && (
+            <div className="mt-3 flex items-center gap-2 pl-10 text-sm font-semibold text-muted" data-testid="typing">
+              <span className="flex gap-0.5 rounded-full bg-softer px-3 py-2.5">
+                <span className="size-1.5 animate-bounce rounded-full bg-muted [animation-delay:-0.3s]" />
+                <span className="size-1.5 animate-bounce rounded-full bg-muted [animation-delay:-0.15s]" />
+                <span className="size-1.5 animate-bounce rounded-full bg-muted" />
+              </span>
+              {typers.length > 3 ? "Several people are typing..." : `${names(typers)} ${typers.length === 1 ? "is" : "are"} typing...`}
+            </div>
+          )}
         </div>
 
         {mentionQuery !== null && suggestions.length > 0 && (
@@ -221,27 +465,196 @@ export default function Chat() {
             )}
           </div>
         )}
-        <form onSubmit={send} className="flex items-end gap-2 border-t-[1.5px] border-line p-3">
+
+        {(replyTo || editing || card) && (
+          <div className="space-y-2 border-t-[1.5px] border-line px-3 pt-2">
+            {(replyTo || editing) && (
+              <div className="flex items-center gap-2 rounded-2xl bg-softer px-3 py-2 text-sm">
+                <Icon name={editing ? "edit" : "reply"} size={16} className="shrink-0 text-accent-ink" />
+                <span className="min-w-0 flex-1 truncate">
+                  {editing ? (
+                    <b>Editing your message</b>
+                  ) : (
+                    <>
+                      Replying to <b>{nameOf(replyTo!.user_id)}</b>: <span className="text-muted">{snippet(replyTo!)}</span>
+                    </>
+                  )}
+                </span>
+                <button type="button" onClick={cancelCompose} className="grid size-7 place-items-center rounded-full text-muted hover:bg-soft" aria-label={editing ? "Cancel edit" : "Cancel reply"}>
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
+            )}
+            {card && (
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1"><CardView card={card} compact /></div>
+                <button type="button" onClick={() => setCard(null)} className="grid size-7 place-items-center rounded-full text-muted hover:bg-soft" aria-label="Remove shared item">
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <form onSubmit={send} className="relative flex items-end gap-2 border-t-[1.5px] border-line p-3">
+          {!editing && (
+            <button
+              type="button"
+              onClick={() => setPicker((p) => !p)}
+              aria-label="Share notes, decks, quizzes or events"
+              title="Share notes, decks, quizzes or events"
+              aria-expanded={picker}
+              className={`grid size-11 shrink-0 place-items-center rounded-full border-[1.5px] transition ${picker ? "border-accent bg-softer text-accent-ink" : "border-line text-muted hover:bg-softer"}`}
+            >
+              <Icon name={picker ? "close" : "plus"} size={20} />
+            </button>
+          )}
+          {picker && (
+            <SharePicker
+              onPick={(c) => {
+                setCard(c);
+                setPicker(false);
+                box.current?.focus();
+              }}
+              onClose={() => setPicker(false)}
+            />
+          )}
           <textarea
             ref={box}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => onType(e.target.value)}
+            onBlur={stopTyping}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 send();
+              } else if (e.key === "Escape" && (editing || replyTo)) {
+                e.preventDefault();
+                cancelCompose();
+              } else if (e.key === "ArrowUp" && !text && !editing) {
+                const last = [...msgs].reverse().find((x) => x.user_id === me);
+                if (last) {
+                  e.preventDefault();
+                  startEdit(last);
+                }
               }
             }}
             rows={1}
             maxLength={2000}
-            placeholder="Message the squad... (type @ to mention someone)"
+            placeholder={editing ? "Edit your message" : card ? "Add a message (optional)" : "Message the squad"}
             className="input max-h-32 min-h-11 flex-1 resize-none py-2.5"
           />
-          <button className="btn btn-primary size-11 shrink-0 p-0" disabled={!text.trim() || sending} aria-label="Send">
-            <Icon name="send" size={20} />
+          <button className="btn btn-primary size-11 shrink-0 p-0" disabled={(!text.trim() && !card && !editing?.card) || sending} aria-label={editing ? "Save edit" : "Send"}>
+            <Icon name={editing ? "check" : "send"} size={20} />
           </button>
         </form>
         {error && <p className="px-4 pb-3 text-sm font-semibold text-red-500">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
+type Pickable = ChatCard & { when: string };
+
+const TABS: { kind: CardKind; label: string }[] = [
+  { kind: "note", label: "Notes" },
+  { kind: "deck", label: "Decks" },
+  { kind: "quiz", label: "Quizzes" },
+  { kind: "event", label: "Events" },
+];
+
+/** Pop-up above the message box for choosing something to share. */
+function SharePicker({ onPick, onClose }: { onPick: (c: ChatCard) => void; onClose: () => void }) {
+  const [tab, setTab] = useState<CardKind>("note");
+  const [items, setItems] = useState<Partial<Record<CardKind, Pickable[]>>>({});
+  const [q, setQ] = useState("");
+
+  useEffect(() => {
+    if (items[tab]) return;
+    let alive = true;
+    (async () => {
+      let rows: Pickable[] = [];
+      if (tab === "note") {
+        const { data } = await supabase.from("notes").select("id, title, subject, updated_at").order("updated_at", { ascending: false }).limit(100);
+        rows = (data ?? []).map((n) => ({ kind: "note", id: n.id, title: n.title, sub: n.subject ?? undefined, when: n.updated_at }));
+      } else if (tab === "deck") {
+        const { data } = await supabase.from("decks").select("id, title, subject, created_at, cards(count)").order("created_at", { ascending: false }).limit(100);
+        rows = (data ?? []).map((d) => {
+          const n = (d.cards as unknown as { count: number }[])[0]?.count ?? 0;
+          return { kind: "deck", id: d.id, title: d.title, sub: [d.subject, `${n} card${n === 1 ? "" : "s"}`].filter(Boolean).join(" · "), when: d.created_at };
+        });
+      } else if (tab === "quiz") {
+        const { data } = await supabase.from("quizzes").select("id, title, subject, created_at, questions(count)").order("created_at", { ascending: false }).limit(100);
+        rows = (data ?? []).map((z) => {
+          const n = (z.questions as unknown as { count: number }[])[0]?.count ?? 0;
+          return { kind: "quiz", id: z.id, title: z.title, sub: [z.subject, `${n} question${n === 1 ? "" : "s"}`].filter(Boolean).join(" · "), when: z.created_at };
+        });
+      } else {
+        const from = new Date();
+        from.setDate(from.getDate() - 7);
+        const { data } = await supabase.from("events").select("id, title, kind, starts_at").gte("starts_at", from.toISOString()).order("starts_at").limit(100);
+        rows = (data ?? []).map((e) => {
+          const d = new Date(e.starts_at);
+          return {
+            kind: "event",
+            id: e.id,
+            title: e.title,
+            sub: `${d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}, ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`,
+            when: e.starts_at,
+          };
+        });
+      }
+      if (alive) setItems((cur) => ({ ...cur, [tab]: rows }));
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [tab, items]);
+
+  const t = q.trim().toLowerCase();
+  const rows = (items[tab] ?? []).filter((r) => !t || r.title.toLowerCase().includes(t) || (r.sub ?? "").toLowerCase().includes(t));
+
+  return (
+    <div
+      className="card absolute bottom-full left-3 right-3 z-20 mb-2 flex max-h-[min(24rem,60vh)] flex-col p-3 shadow-xl sm:right-auto sm:w-96"
+      role="dialog"
+      aria-label="Share to chat"
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+    >
+      <div className="flex gap-1">
+        {TABS.map((x) => (
+          <button
+            key={x.kind}
+            type="button"
+            onClick={() => setTab(x.kind)}
+            className={`flex-1 rounded-full px-2 py-1.5 text-sm font-bold ${tab === x.kind ? "bg-accent text-white" : "bg-softer text-accent-ink hover:bg-soft"}`}
+          >
+            {x.label}
+          </button>
+        ))}
+      </div>
+      <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${TABS.find((x) => x.kind === tab)!.label.toLowerCase()}`} className="input mt-2 py-2 text-sm" />
+      <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
+        {!items[tab] ? (
+          <p className="p-4 text-center text-sm text-muted">Loading...</p>
+        ) : rows.length === 0 ? (
+          <p className="p-4 text-center text-sm text-muted">{t ? "Nothing matches that." : "Nothing here yet."}</p>
+        ) : (
+          rows.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => onPick({ kind: r.kind, id: r.id, title: r.title, sub: r.sub })}
+              className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-softer"
+            >
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-softer text-accent-ink"><Icon name={CARD_META[r.kind].icon} size={16} /></span>
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-bold">{r.title}</span>
+                {r.sub && <span className="block truncate text-xs text-muted">{r.sub}</span>}
+              </span>
+            </button>
+          ))
+        )}
       </div>
     </div>
   );

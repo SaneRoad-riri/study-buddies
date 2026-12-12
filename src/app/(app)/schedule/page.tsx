@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { ShareButton, useOpenParam } from "@/components/Share";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { Empty, Field, Modal, PageHeader, ScopeToggle, SubjectPicker, SubjectTag } from "@/components/ui";
@@ -192,6 +193,17 @@ export default function Schedule() {
   const dayEvents = picked ? month.rows.filter((e) => sameDay(new Date(e.starts_at), picked)) : [];
   const exams = upcoming.rows.filter((e) => e.kind === "exam").slice(0, 3);
 
+  const openById = useCallback(async (id: number) => {
+    const { data } = await supabase.from("events").select("*").eq("id", id).maybeSingle();
+    if (!data) return;
+    const ev = data as StudyEvent;
+    const d = new Date(ev.starts_at);
+    setCursor(new Date(d.getFullYear(), d.getMonth(), 1));
+    setPicked(new Date(d.getFullYear(), d.getMonth(), d.getDate()));
+    setViewing(ev);
+  }, []);
+  useOpenParam(true, openById);
+
   async function remove(ev: StudyEvent) {
     if (!confirm(`Delete "${ev.title}"?`)) return;
     await supabase.from("events").delete().eq("id", ev.id);
@@ -344,12 +356,15 @@ export default function Schedule() {
                 Added by {owner.display_name || "a friend"}
               </div>
             )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <ShareButton up className="mr-auto" card={{ kind: "event", id: viewing.id, title: viewing.title, sub: `${KINDS[viewing.kind].label} · ${new Date(viewing.starts_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}, ${timeOf(viewing.starts_at)}` }} />
             {viewing.owner_id === session.user.id && (
-              <div className="flex justify-end gap-2">
+              <>
                 <button className="btn btn-ghost text-red-500" onClick={() => remove(viewing)}><Icon name="trash" size={18} /> Delete</button>
                 <button className="btn btn-primary" onClick={() => { setEditing({ ev: viewing, day: null }); setViewing(null); }}>Edit</button>
-              </div>
+              </>
             )}
+            </div>
           </div>
         )}
       </Modal>

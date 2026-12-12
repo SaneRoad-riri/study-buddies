@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ShareButton, useOpenParam } from "@/components/Share";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
@@ -396,6 +397,12 @@ export default function FlashcardsPage() {
     const due = pickDue(cards, reviews);
     setOpen({ deck, mode, cards, due, reviews });
   }
+  const openById = useCallback((id: number) => {
+    const d = decks?.find((x) => x.id === id);
+    if (d && (d.cards[0]?.count ?? 0) > 0) start(d, "study");
+  }, [decks]);  
+  useOpenParam(decks !== null, openById);
+
   async function remove(id: number) {
     await supabase.from("decks").delete().eq("id", id);
     setConfirmDel(null);
@@ -444,9 +451,10 @@ export default function FlashcardsPage() {
                     <button onClick={() => start(d, "study")} disabled={!n} className="btn btn-primary flex-1 py-2 disabled:opacity-50"><Icon name="cards" size={16} /> {due > 0 ? "Review" : "Practice"}</button>
                     <button onClick={() => start(d, "quiz")} disabled={n < 4} title={n < 4 ? "Needs at least 4 cards" : ""} className="btn btn-ghost flex-1 py-2 disabled:opacity-50"><Icon name="quiz" size={16} /> Quiz me</button>
                   </div>
-                  {mine && (
-                    <div className="mt-3 flex justify-end gap-3 text-xs font-bold text-muted">
-                      {confirmDel === d.id ? (
+                  <div className="mt-3 flex items-center justify-end gap-3 text-xs font-bold text-muted">
+                    <ShareButton small up className="mr-auto" card={{ kind: "deck", id: d.id, title: d.title, sub: [d.subject, `${n} card${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ") }} />
+                    {mine &&
+                      (confirmDel === d.id ? (
                         <>
                           <span>Delete deck?</span>
                           <button onClick={() => remove(d.id)} className="text-red-500 underline">Delete</button>
@@ -457,9 +465,8 @@ export default function FlashcardsPage() {
                           <button onClick={() => setEditing(d)} className="underline">Edit</button>
                           <button onClick={() => setConfirmDel(d.id)} className="underline">Delete</button>
                         </>
-                      )}
-                    </div>
-                  )}
+                      ))}
+                  </div>
                 </div>
               );
             })}
