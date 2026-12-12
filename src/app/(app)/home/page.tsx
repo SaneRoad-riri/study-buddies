@@ -3,17 +3,18 @@
 import { useMemo } from "react";
 import Link from "next/link";
 import { Avatar, useMe } from "@/components/AppShell";
+import { Icon, RankBadge, type IconName } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { ThemePicker } from "@/components/ThemePicker";
 import { useLeaderboard, useMySessions } from "@/lib/data";
 import { fmtMinutes, startOfWeek, streakFrom } from "@/lib/time";
 
-const SOON = [
-  { icon: "📝", title: "Shared notes", text: "Upload and share notes with the squad.", bg: "bg-mint" },
-  { icon: "🃏", title: "Flashcards", text: "Make decks and flip through them together.", bg: "bg-peach" },
-  { icon: "❓", title: "Quizzes", text: "Quiz each other before the exam.", bg: "bg-softer" },
-  { icon: "📅", title: "Schedule", text: "Plan study sessions and exam dates.", bg: "bg-butter" },
-  { icon: "💬", title: "Group chat", text: "Talk, share links, cheer each other on.", bg: "bg-mint" },
+const SOON: { icon: IconName; title: string; text: string; bg: string }[] = [
+  { icon: "notes", title: "Shared notes", text: "Upload and share notes with the squad.", bg: "bg-mint" },
+  { icon: "cards", title: "Flashcards", text: "Make decks and flip through them together.", bg: "bg-peach" },
+  { icon: "quiz", title: "Quizzes", text: "Quiz each other before the exam.", bg: "bg-softer" },
+  { icon: "calendar", title: "Schedule", text: "Plan study sessions and exam dates.", bg: "bg-butter" },
+  { icon: "chat", title: "Group chat", text: "Talk, share links, cheer each other on.", bg: "bg-mint" },
 ];
 
 export default function Home() {
@@ -42,7 +43,7 @@ export default function Home() {
         <div className="absolute -right-10 -top-10 size-48 rounded-full border-[24px] border-white/25" />
         <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="font-semibold text-accent-ink">{hello} ✨</p>
+            <p className="font-semibold text-accent-ink">{hello}</p>
             <h1 className="font-display text-4xl font-bold sm:text-5xl">Hi {first}!</h1>
             <p className="mt-2 max-w-md text-ink/75">
               {weekMin > 0
@@ -53,7 +54,7 @@ export default function Home() {
               <div className="flex justify-between text-sm font-bold">
                 <span>Weekly goal</span>
                 <span className="text-accent-ink">
-                  {fmtMinutes(weekMin)} / {fmtMinutes(profile.weekly_goal)} {weekMin >= profile.weekly_goal && "🎉"}
+                  {fmtMinutes(weekMin)} / {fmtMinutes(profile.weekly_goal)}{weekMin >= profile.weekly_goal && " · reached!"}
                 </span>
               </div>
               <div className="mt-1.5 h-3 overflow-hidden rounded-full bg-white/60">
@@ -61,8 +62,8 @@ export default function Home() {
               </div>
             </div>
             <div className="mt-6 flex flex-wrap gap-3">
-              <Link href="/timer" className="btn btn-primary">▶ Start focusing</Link>
-              <Link href="/room" className="btn btn-ghost">👯 Study together</Link>
+              <Link href="/timer" className="btn btn-primary"><Icon name="play" size={18} /> Start focusing</Link>
+              <Link href="/room" className="btn btn-ghost"><Icon name="room" size={18} /> Study together</Link>
             </div>
           </div>
           <div className="floaty self-center"><Mascot size={120} /></div>
@@ -71,12 +72,12 @@ export default function Home() {
 
       <section className="mt-6 grid gap-4 sm:grid-cols-3">
         {[
-          { label: "This week", value: fmtMinutes(weekMin), tint: "bg-butter", icon: "⏱️", href: "/progress" },
-          { label: "Streak", value: `${streak} day${streak === 1 ? "" : "s"} 🔥`, tint: "bg-mint", icon: "📆", href: "/progress" },
-          { label: "Rank this week", value: rank, tint: "bg-peach", icon: "🏆", href: "/leaderboard" },
+          { label: "This week", value: fmtMinutes(weekMin), tint: "bg-butter", icon: "timer" as const, href: "/progress" },
+          { label: "Streak", value: `${streak} day${streak === 1 ? "" : "s"}`, tint: "bg-mint", icon: "flame" as const, href: "/progress" },
+          { label: "Rank this week", value: rank, tint: "bg-peach", icon: "trophy" as const, href: "/leaderboard" },
         ].map((s) => (
           <Link key={s.label} href={s.href} className="card flex items-center gap-4 p-5 transition hover:-translate-y-0.5 hover:border-accent">
-            <div className={`grid size-12 place-items-center rounded-2xl text-xl ${s.tint}`}>{s.icon}</div>
+            <div className={`grid size-12 place-items-center rounded-2xl text-xl ${s.tint}`}><Icon name={s.icon} size={24} /></div>
             <div>
               <p className="text-sm font-bold text-muted">{s.label}</p>
               <p className="font-display text-2xl font-bold">{mine.loading ? "…" : s.value}</p>
@@ -89,7 +90,7 @@ export default function Home() {
         <section className="card p-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="font-display text-xl font-bold">Make it yours 🎨</h2>
+              <h2 className="font-display text-xl font-bold">Make it yours</h2>
               <p className="text-sm text-muted">Pick a theme color, or tap the rainbow to choose any color.</p>
             </div>
             <ThemePicker />
@@ -99,19 +100,19 @@ export default function Home() {
         <section className="card p-6 lg:row-span-2">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-xl font-bold">Top this week</h2>
-            <Link href="/leaderboard" className="text-sm font-bold text-accent-ink">See all →</Link>
+            <Link href="/leaderboard" className="text-sm font-bold text-accent-ink"><span className="inline-flex items-center gap-1">See all <Icon name="arrowRight" size={14} /></span></Link>
           </div>
           <ol className="mt-4 space-y-3">
             {board.rows.slice(0, 5).map((r, i) => (
               <li key={r.user_id} className="flex items-center gap-3">
-                <span className="w-6 text-center font-bold text-muted">{r.minutes > 0 && i < 3 ? ["🥇", "🥈", "🥉"][i] : i + 1}</span>
+                <span className="grid w-7 place-items-center">{r.minutes > 0 ? <RankBadge rank={i + 1} size={26} /> : <span className="font-bold text-muted">{i + 1}</span>}</span>
                 <Avatar name={r.display_name || "?"} url={r.avatar_url} emoji={r.avatar_emoji} accent={r.accent} size={34} />
                 <span className="min-w-0 flex-1 truncate font-semibold">{r.display_name || "Friend"}</span>
                 <span className="font-bold text-accent-ink">{fmtMinutes(r.minutes)}</span>
               </li>
             ))}
             {board.rows.length <= 1 && (
-              <li className="rounded-2xl bg-softer p-3 text-sm text-muted">Send the link to your friends so they can join! 💌</li>
+              <li className="rounded-2xl bg-softer p-3 text-sm text-muted">Send the link to your friends so they can join!</li>
             )}
           </ol>
         </section>
@@ -121,7 +122,7 @@ export default function Home() {
           <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {SOON.map((f) => (
               <div key={f.title} className="card p-5">
-                <div className={`grid size-12 place-items-center rounded-2xl text-2xl ${f.bg}`}>{f.icon}</div>
+                <div className={`grid size-12 place-items-center rounded-2xl text-accent-ink ${f.bg}`}><Icon name={f.icon} size={24} /></div>
                 <h3 className="mt-4 font-display text-lg font-bold">{f.title}</h3>
                 <p className="mt-1 text-sm text-muted">{f.text}</p>
               </div>

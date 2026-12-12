@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
+import { Icon, RankBadge } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { useLeaderboard } from "@/lib/data";
 import { fmtMinutes, startOfDay, startOfWeek } from "@/lib/time";
@@ -13,7 +14,6 @@ const RANGES = [
 ] as const;
 type RangeId = (typeof RANGES)[number]["id"];
 
-const MEDAL = ["🥇", "🥈", "🥉"];
 const PODIUM_H = ["h-36", "h-28", "h-20"];
 const PODIUM_BG = ["bg-butter", "bg-softer", "bg-peach"];
 
@@ -33,7 +33,7 @@ export default function LeaderboardPage() {
     <div className="mx-auto max-w-4xl">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl font-bold">Leaderboard 🏆</h1>
+          <h1 className="font-display text-3xl font-bold">Leaderboard</h1>
           <p className="text-muted">Who studied the most? Updates live as friends finish sessions.</p>
         </div>
         <div className="flex rounded-full border-[1.5px] border-line bg-surface p-1">
@@ -61,11 +61,11 @@ export default function LeaderboardPage() {
               const name = r.display_name || "Friend";
               return (
                 <div key={r.user_id} className="flex w-28 flex-col items-center sm:w-36">
-                  {i === 0 && <span className="floaty text-3xl">👑</span>}
+                  {i === 0 && <Icon name="crown" size={34} className="floaty text-[#e0a420]" />}
                   <Avatar name={name} url={r.avatar_url} emoji={r.avatar_emoji} accent={r.accent} size={i === 0 ? 72 : 56} />
                   <p className="mt-2 max-w-full truncate font-bold">{name.split(" ")[0]}</p>
                   <p className="text-sm font-bold text-accent-ink">{fmtMinutes(r.minutes)}</p>
-                  <div className={`mt-2 grid w-full place-items-center rounded-t-2xl border-[1.5px] border-b-0 border-line text-3xl ${PODIUM_H[i]} ${PODIUM_BG[i]}`}>{MEDAL[i]}</div>
+                  <div className={`mt-2 grid w-full place-items-center rounded-t-2xl border-[1.5px] border-b-0 border-line ${PODIUM_H[i]} ${PODIUM_BG[i]}`}><RankBadge rank={i + 1} size={40} /></div>
                 </div>
               );
             })}
@@ -77,7 +77,7 @@ export default function LeaderboardPage() {
               const name = r.display_name || "Friend";
               return (
                 <li key={r.user_id} className={`flex items-center gap-4 px-5 py-3.5 ${me ? "bg-softer" : ""}`}>
-                  <span className="w-7 text-center font-display text-lg font-bold text-muted">{r.minutes > 0 && i < 3 ? MEDAL[i] : i + 1}</span>
+                  <span className="grid w-8 place-items-center">{r.minutes > 0 ? <RankBadge rank={i + 1} size={30} /> : <span className="font-display text-lg font-bold text-muted">{i + 1}</span>}</span>
                   <Avatar name={name} url={r.avatar_url} emoji={r.avatar_emoji} accent={r.accent} size={40} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-bold">{name}{me && <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs text-white">you</span>}</p>

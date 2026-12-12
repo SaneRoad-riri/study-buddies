@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
+import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { logSession, useMySessions } from "@/lib/data";
 import { supabase } from "@/lib/supabase";
@@ -86,9 +87,9 @@ export default function TimerPage() {
       if (!focusStarted.current || minutes < 1) return;
       const { error } = await logSession(subject, minutes, focusStarted.current);
       focusStarted.current = null;
-      if (error) flash("Couldn't save that session 😢 " + error.message);
+      if (error) flash("Couldn't save that session: " + error.message);
       else {
-        flash(`+${fmtMinutes(minutes)} saved! 🎉`);
+        flash(`+${fmtMinutes(minutes)} added to your hours`);
         reloadToday();
       }
     },
@@ -172,7 +173,7 @@ export default function TimerPage() {
     if (phase === "focus") {
       const studied = Math.floor((total - left) / 60);
       if (studied >= 1) save(studied);
-      else flash("Study at least 1 minute to save it 🙂");
+      else flash("Study at least 1 minute to save it");
     }
     switchTo("focus");
   }
@@ -187,7 +188,7 @@ export default function TimerPage() {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <h1 className="font-display text-3xl font-bold">Focus timer ⏱️</h1>
+      <h1 className="font-display text-3xl font-bold">Focus timer</h1>
       <p className="text-muted">Every finished focus session is added to your hours and the leaderboard.</p>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_300px]">
@@ -241,12 +242,12 @@ export default function TimerPage() {
 
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             {running ? (
-              <button onClick={pause} className="btn btn-primary min-w-36">⏸ Pause</button>
+              <button onClick={pause} className="btn btn-primary min-w-36"><Icon name="pause" size={18} /> Pause</button>
             ) : (
-              <button onClick={start} className="btn btn-primary min-w-36">▶ {left < total ? "Resume" : "Start"}</button>
+              <button onClick={start} className="btn btn-primary min-w-36"><Icon name="play" size={18} /> {left < total ? "Resume" : "Start"}</button>
             )}
             {(running || left < total) && (
-              <button onClick={stopAndSave} className="btn btn-ghost">{phase === "focus" ? "⏹ Stop & save" : "Skip break"}</button>
+              <button onClick={stopAndSave} className="btn btn-ghost">{phase === "focus" ? <><Icon name="stop" size={16} /> Stop &amp; save</> : <><Icon name="skip" size={16} /> Skip break</>}</button>
             )}
           </div>
 
@@ -270,7 +271,7 @@ export default function TimerPage() {
           </div>
 
           <div className="card p-5">
-            <p className="font-display text-lg font-bold">Studying now 👀</p>
+            <p className="font-display text-lg font-bold"><span className="inline-flex items-center gap-2">Studying now <Icon name="live" size={18} className="text-accent" /></span></p>
             {others.length === 0 ? (
               <p className="mt-2 text-sm text-muted">Nobody else yet. Start a session and your friends will see you here!</p>
             ) : (
@@ -280,7 +281,7 @@ export default function TimerPage() {
                     <Avatar name={b.name} url={b.avatar} emoji={b.emoji} accent={b.accent} size={34} />
                     <div className="min-w-0">
                       <p className="truncate font-bold">{b.name}</p>
-                      <p className="truncate text-xs text-muted">{b.phase === "focus" ? `📖 ${b.subject || "Focusing"}` : "☕ On a break"}</p>
+                      <p className="flex items-center gap-1 truncate text-xs text-muted"><Icon name={b.phase === "focus" ? "book" : "coffee"} size={13} />{b.phase === "focus" ? b.subject || "Focusing" : "On a break"}</p>
                     </div>
                   </li>
                 ))}

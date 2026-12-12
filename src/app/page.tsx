@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { ModeToggle, ThemePicker } from "@/components/ThemePicker";
 import { signInWithGoogle, useSession } from "@/lib/auth";
@@ -88,7 +89,7 @@ export default function Landing() {
 
             <div className="relative mt-10 max-w-sm">
               <div className="floaty absolute -top-4 left-2 z-10 rounded-full border-2 border-ink/80 bg-butter px-3 py-1 text-sm font-bold" style={{ ["--r" as string]: "-5deg" }}>
-                🔥 5 day streak
+                <span className="inline-flex items-center gap-1"><Icon name="flame" size={16} className="text-[#e0733a]" /> 5 day streak</span>
               </div>
               <div className="card rotate-[-2deg] p-5 shadow-lg">
                 <div className="flex items-center justify-between text-xs font-bold tracking-widest text-accent-ink">
@@ -110,7 +111,7 @@ export default function Landing() {
                 </div>
               </div>
               <div className="floaty card absolute -bottom-6 right-0 flex items-center gap-2 rounded-full px-3 py-2 text-sm font-bold shadow-md" style={{ animationDelay: "1.2s" }}>
-                🏆 Ana is #1 this week
+                <Icon name="trophy" size={16} className="text-[#d99a00]" /> Ana is #1 this week
               </div>
             </div>
 
@@ -124,7 +125,7 @@ export default function Landing() {
           <section className="flex flex-col justify-center p-8 sm:p-12">
             <div className="mx-auto w-full max-w-sm">
               <div className="mb-4"><Mascot size={64} /></div>
-              {invited && <p className="mb-3 w-fit rounded-full bg-mint px-3 py-1 text-sm font-bold">💌 You&apos;ve been invited!</p>}
+              {invited && <p className="mb-3 w-fit rounded-full bg-mint px-3 py-1 text-sm font-bold"><span className="inline-flex items-center gap-1.5"><Icon name="mail" size={16} /> You&apos;ve been invited!</span></p>}
               <h2 className="font-display text-3xl font-bold sm:text-4xl">Join your study squad</h2>
               <p className="mt-2 text-muted">Sign in with your Gmail to save your hours and climb the leaderboard. New here? The same button creates your account.</p>
 

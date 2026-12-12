@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
+import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { SoundPanel } from "@/components/SoundPanel";
 import { playAlarm } from "@/lib/sound";
@@ -125,7 +126,7 @@ export default function RoomPage() {
         const minutes = Math.round((end - start) / 60_000);
         if (minutes >= 1) {
           const { error } = await logSession(r.topic || "Study room", minutes, new Date(start));
-          flash(error ? "Couldn't save your time 😢" : `+${fmtMinutes(minutes)} saved to your hours! 🎉`);
+          flash(error ? "Couldn't save your time. Please try again." : `+${fmtMinutes(minutes)} added to your hours`);
         }
       }
       await supabase.rpc("room_advance", { expected_ends_at: r.ends_at });
@@ -187,7 +188,7 @@ export default function RoomPage() {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <h1 className="font-display text-3xl font-bold">Study room 👯</h1>
+      <h1 className="font-display text-3xl font-bold">Study room</h1>
       <p className="text-muted">One shared pomodoro for the whole squad. Anyone here can start, pause or skip, and everyone&apos;s time counts.</p>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_300px]">
@@ -233,7 +234,7 @@ export default function RoomPage() {
 
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             {running ? (
-              <button onClick={() => update({ ends_at: null, paused_left: left })} className="btn btn-primary min-w-36">⏸ Pause for everyone</button>
+              <button onClick={() => update({ ends_at: null, paused_left: left })} className="btn btn-primary min-w-36"><Icon name="pause" size={18} /> Pause for everyone</button>
             ) : (
               <button
                 onClick={() => {
@@ -242,16 +243,16 @@ export default function RoomPage() {
                 }}
                 className="btn btn-primary min-w-36"
               >
-                ▶ {fresh ? "Start together" : "Resume"}
+                <Icon name="play" size={18} /> {fresh ? "Start together" : "Resume"}
               </button>
             )}
             {!fresh && (
               <button onClick={() => supabase.rpc("room_advance", { expected_ends_at: room.ends_at })} className="btn btn-ghost">
-                ⏭ {room.phase === "focus" ? "Skip to break" : "Skip break"}
+                <Icon name="skip" size={16} /> {room.phase === "focus" ? "Skip to break" : "Skip break"}
               </button>
             )}
             {!fresh && room.phase === "focus" && (
-              <button onClick={() => update({ ends_at: null, paused_left: room.focus_len * 60 })} className="btn btn-ghost">↺ Reset</button>
+              <button onClick={() => update({ ends_at: null, paused_left: room.focus_len * 60 })} className="btn btn-ghost"><Icon name="reset" size={17} /> Reset</button>
             )}
           </div>
           <p className="mt-4 text-center text-xs text-muted">Skipping or resetting a focus round doesn&apos;t save it. Your time is saved when a focus round finishes while you&apos;re on this page.</p>
@@ -274,7 +275,7 @@ export default function RoomPage() {
               </li>
             ))}
           </ul>
-          {others.length === 0 && <p className="mt-4 rounded-2xl bg-softer p-3 text-sm text-muted">It&apos;s just you for now. Send your friends a message to hop in! 📣</p>}
+          {others.length === 0 && <p className="mt-4 rounded-2xl bg-softer p-3 text-sm text-muted">It&apos;s just you for now. Send your friends a message to hop in!</p>}
         </div>
         <SoundPanel />
         </aside>

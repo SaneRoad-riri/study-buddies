@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Icon } from "@/components/Icon";
 import { useMe } from "@/components/AppShell";
 import { useMySessions } from "@/lib/data";
 import { supabase } from "@/lib/supabase";
@@ -51,18 +52,18 @@ export default function ProgressPage() {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <h1 className="font-display text-3xl font-bold">Your progress 📈</h1>
+      <h1 className="font-display text-3xl font-bold">Your progress</h1>
       <p className="text-muted">The last 90 days of studying.</p>
 
       <section className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         {[
-          { label: "This week", value: fmtMinutes(stats.week), tint: "bg-butter", icon: "📅" },
-          { label: "Streak", value: `${stats.streak} day${stats.streak === 1 ? "" : "s"}`, tint: "bg-peach", icon: "🔥" },
-          { label: "Best day", value: fmtMinutes(stats.best), tint: "bg-mint", icon: "⭐" },
-          { label: "90-day total", value: fmtMinutes(stats.total), tint: "bg-soft", icon: "📚" },
+          { label: "This week", value: fmtMinutes(stats.week), tint: "bg-butter", icon: "calendar" as const },
+          { label: "Streak", value: `${stats.streak} day${stats.streak === 1 ? "" : "s"}`, tint: "bg-peach", icon: "flame" as const },
+          { label: "Best day", value: fmtMinutes(stats.best), tint: "bg-mint", icon: "star" as const },
+          { label: "90-day total", value: fmtMinutes(stats.total), tint: "bg-soft", icon: "books" as const },
         ].map((s) => (
           <div key={s.label} className="card flex items-center gap-3 p-4 sm:p-5">
-            <div className={`grid size-11 shrink-0 place-items-center rounded-2xl text-xl ${s.tint}`}>{s.icon}</div>
+            <div className={`grid size-11 shrink-0 place-items-center rounded-2xl text-accent-ink ${s.tint}`}><Icon name={s.icon} size={22} /></div>
             <div className="min-w-0">
               <p className="text-sm font-bold text-muted">{s.label}</p>
               <p className="truncate font-display text-xl font-bold sm:text-2xl">{loading ? "…" : s.value}</p>
@@ -131,7 +132,7 @@ export default function ProgressPage() {
                   {confirm === r.id ? (
                     <button onClick={() => remove(r.id)} className="rounded-full bg-red-500 px-2.5 py-1 text-xs font-bold text-white">Delete?</button>
                   ) : (
-                    <button onClick={() => setConfirm(r.id)} className="rounded-full px-2 py-1 text-xs text-muted hover:bg-softer" aria-label="Delete session">✕</button>
+                    <button onClick={() => setConfirm(r.id)} className="rounded-full px-2 py-1 text-xs text-muted hover:bg-softer" aria-label="Delete session"><Icon name="close" size={14} /></button>
                   )}
                 </li>
               ))}

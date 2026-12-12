@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
+import { CRITTERS } from "@/components/Critters";
+import { Icon } from "@/components/Icon";
 import { ThemePicker } from "@/components/ThemePicker";
 import { supabase } from "@/lib/supabase";
 
-const EMOJIS = ["🐰", "🐱", "🐻", "🐼", "🦊", "🐸", "🐧", "🦄", "🐨", "🐯", "🐹", "🐙", "🌸", "⭐", "🍓", "📚"];
 
 function InviteBox() {
   const [code, setCode] = useState<string | null>(null);
@@ -34,12 +35,12 @@ function InviteBox() {
 
   return (
     <section className="card bg-soft p-6">
-      <h2 className="font-display text-xl font-bold">Invite friends 💌</h2>
+      <h2 className="font-display text-xl font-bold">Invite friends</h2>
       <p className="mt-1 text-sm text-ink/75">Only people with this code can join. Send them the link, or tell them the code after they sign in.</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <span className="rounded-2xl bg-surface px-5 py-2.5 font-display text-2xl font-bold tracking-[0.3em]">{code ?? "······"}</span>
-        <button onClick={() => code && copy(code, "code")} className="btn btn-ghost py-2.5">{copied === "code" ? "Copied ✓" : "Copy code"}</button>
-        <button onClick={() => link && copy(link, "link")} className="btn btn-primary py-2.5">{copied === "link" ? "Copied ✓" : "Copy invite link"}</button>
+        <button onClick={() => code && copy(code, "code")} className="btn btn-ghost py-2.5"><Icon name={copied === "code" ? "check" : "copy"} size={17} /> {copied === "code" ? "Copied" : "Copy code"}</button>
+        <button onClick={() => link && copy(link, "link")} className="btn btn-primary py-2.5"><Icon name={copied === "link" ? "check" : "link"} size={17} /> {copied === "link" ? "Copied" : "Copy invite link"}</button>
       </div>
       <div className="mt-4 text-sm">
         {confirmNew ? (
@@ -88,7 +89,7 @@ export default function ProfilePage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
-        <h1 className="font-display text-3xl font-bold">Your profile 🙂</h1>
+        <h1 className="font-display text-3xl font-bold">Your profile</h1>
         <p className="text-muted">This is how your friends see you on the leaderboard and in the study room.</p>
       </div>
 
@@ -117,15 +118,16 @@ export default function ProfilePage() {
             >
               <Avatar name={name || "?"} url={googlePhoto} size={44} />
             </button>
-            {EMOJIS.map((e) => (
+            {CRITTERS.map((c) => (
               <button
-                key={e}
+                key={c.id}
                 type="button"
-                onClick={() => setEmoji(e)}
-                className={`rounded-full p-0.5 ring-[3px] transition ${emoji === e ? "ring-accent" : "ring-transparent hover:ring-line"}`}
-                aria-label={`Avatar ${e}`}
+                onClick={() => setEmoji(c.id)}
+                className={`rounded-full p-0.5 ring-[3px] transition ${emoji === c.id ? "ring-accent" : "ring-transparent hover:ring-line"}`}
+                aria-label={`${c.name} avatar`}
+                title={c.name}
               >
-                <Avatar name="" emoji={e} size={44} />
+                <Avatar name="" emoji={c.id} size={52} />
               </button>
             ))}
           </div>
@@ -144,20 +146,20 @@ export default function ProfilePage() {
           <button disabled={!dirty || status === "saving" || !name.trim()} className="btn btn-primary disabled:opacity-50">
             {status === "saving" ? "Saving..." : "Save changes"}
           </button>
-          {status === "saved" && <span className="font-bold text-accent-ink">Saved! ✨</span>}
+          {status === "saved" && <span className="font-bold text-accent-ink">Saved!</span>}
           {status === "error" && <span className="text-sm font-semibold text-red-500">{error}</span>}
         </div>
       </form>
 
       <section className="card p-6">
-        <h2 className="font-display text-xl font-bold">Theme color 🎨</h2>
+        <h2 className="font-display text-xl font-bold">Theme color</h2>
         <p className="mb-4 text-sm text-muted">Your color also shows next to your name for friends.</p>
         <ThemePicker />
       </section>
 
       {profile.is_admin && <InviteBox />}
 
-      <button onClick={() => supabase.auth.signOut()} className="btn btn-ghost w-full sm:w-auto">👋 Sign out</button>
+      <button onClick={() => supabase.auth.signOut()} className="btn btn-ghost w-full sm:w-auto"><Icon name="logout" size={18} /> Sign out</button>
     </div>
   );
 }

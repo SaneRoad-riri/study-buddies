@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { Session } from "@supabase/supabase-js";
+import { CritterFace, isCritter } from "@/components/Critters";
+import { Icon, type IconName } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { ModeToggle } from "@/components/ThemePicker";
 import { useSession } from "@/lib/auth";
@@ -24,18 +26,18 @@ export type Profile = {
 const PROFILE_COLS = "id, display_name, avatar_url, avatar_emoji, accent, weekly_goal, member, is_admin";
 export const INVITE_KEY = "sb-invite";
 
-const NAV = [
-  { href: "/home", icon: "🏠", label: "Home", mobile: "Home" },
-  { href: "/timer", icon: "⏱️", label: "Focus timer", mobile: "Focus" },
-  { href: "/room", icon: "👯", label: "Study room", mobile: "Room" },
-  { href: "/leaderboard", icon: "🏆", label: "Leaderboard", mobile: "Ranks" },
-  { href: "/progress", icon: "📈", label: "Progress", mobile: null },
-  { href: "/profile", icon: "🙂", label: "Profile", mobile: "Me" },
-  { href: null, icon: "📝", label: "Notes", mobile: null },
-  { href: null, icon: "🃏", label: "Flashcards", mobile: null },
-  { href: null, icon: "❓", label: "Quizzes", mobile: null },
-  { href: null, icon: "📅", label: "Schedule", mobile: null },
-  { href: null, icon: "💬", label: "Group chat", mobile: null },
+const NAV: { href: string | null; icon: IconName; label: string; mobile: string | null }[] = [
+  { href: "/home", icon: "home", label: "Home", mobile: "Home" },
+  { href: "/timer", icon: "timer", label: "Focus timer", mobile: "Focus" },
+  { href: "/room", icon: "room", label: "Study room", mobile: "Room" },
+  { href: "/leaderboard", icon: "trophy", label: "Leaderboard", mobile: "Ranks" },
+  { href: "/progress", icon: "chart", label: "Progress", mobile: null },
+  { href: "/profile", icon: "user", label: "Profile", mobile: "Me" },
+  { href: null, icon: "notes", label: "Notes", mobile: null },
+  { href: null, icon: "cards", label: "Flashcards", mobile: null },
+  { href: null, icon: "quiz", label: "Quizzes", mobile: null },
+  { href: null, icon: "calendar", label: "Schedule", mobile: null },
+  { href: null, icon: "chat", label: "Group chat", mobile: null },
 ];
 
 type Me = { session: Session; profile: Profile; name: string; reloadProfile: () => Promise<void> };
@@ -56,6 +58,7 @@ export function Avatar({
   accent?: string | null;
 }) {
   const bg = accent || "var(--accent)";
+  if (isCritter(emoji)) return <CritterFace id={emoji!} size={size} bg={`color-mix(in oklab, ${bg} 30%, white)`} />;
   if (emoji)
     return (
       <div
@@ -129,7 +132,7 @@ function JoinSquad({ onJoined }: { onJoined: () => Promise<void> }) {
             autoFocus
           />
           <button disabled={busy || !code.trim()} className="btn btn-primary w-full disabled:opacity-60">
-            {busy ? "Checking..." : "Join the squad 🎉"}
+            {busy ? "Checking..." : "Join the squad"}
           </button>
         </form>
         {error && <p className="mt-3 rounded-2xl bg-peach p-3 text-sm font-semibold">{error}</p>}
@@ -218,12 +221,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     path === n.href ? "bg-soft text-accent-ink" : "text-muted hover:bg-softer hover:text-ink"
                   }`}
                 >
-                  <span>{n.icon}</span>
+                  <Icon name={n.icon} />
                   {n.label}
                 </Link>
               ) : (
                 <span key={n.label} className="flex items-center gap-3 rounded-2xl px-4 py-2 font-semibold text-muted/60" title="Coming soon">
-                  <span className="opacity-60">{n.icon}</span>
+                  <Icon name={n.icon} className="opacity-60" />
                   {n.label}
                   <span className="ml-auto rounded-full bg-softer px-2 py-0.5 text-[10px] font-bold tracking-wide">SOON</span>
                 </span>
@@ -231,7 +234,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </nav>
           <button onClick={() => supabase.auth.signOut()} className="mt-auto rounded-2xl px-4 py-2.5 text-left font-semibold text-muted hover:bg-softer">
-            👋 Sign out
+            <span className="flex items-center gap-3"><Icon name="logout" /> Sign out</span>
           </button>
         </aside>
 
@@ -254,7 +257,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <nav className="fixed inset-x-3 bottom-3 z-20 flex justify-around rounded-full border-[1.5px] border-line bg-surface/95 p-1.5 shadow-lg backdrop-blur md:hidden">
           {NAV.filter((n) => n.href && n.mobile).map((n) => (
             <Link key={n.label} href={n.href!} className={`flex flex-1 flex-col items-center rounded-full py-1.5 text-[11px] font-bold ${path === n.href ? "bg-soft text-accent-ink" : "text-muted"}`}>
-              <span className="text-lg leading-none">{n.icon}</span>
+              <Icon name={n.icon} size={22} />
               {n.mobile}
             </Link>
           ))}

@@ -13,11 +13,11 @@ export const ALARMS = [
 export type AlarmId = (typeof ALARMS)[number]["id"];
 
 export const AMBIENCES = [
-  { id: "off", label: "Off", icon: "🔇" },
-  { id: "rain", label: "Rain", icon: "🌧️" },
-  { id: "white", label: "White noise", icon: "🌫️" },
-  { id: "brown", label: "Deep hum", icon: "🟤" },
-  { id: "ocean", label: "Ocean", icon: "🌊" },
+  { id: "off", label: "Off", icon: "mute" },
+  { id: "rain", label: "Rain", icon: "rain" },
+  { id: "white", label: "White noise", icon: "noise" },
+  { id: "brown", label: "Deep hum", icon: "hum" },
+  { id: "ocean", label: "Ocean", icon: "wave" },
 ] as const;
 export type AmbienceId = (typeof AMBIENCES)[number]["id"];
 

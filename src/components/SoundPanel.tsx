@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Icon } from "@/components/Icon";
 import {
   ALARMS,
   AMBIENCES,
@@ -25,9 +26,9 @@ import {
 function Slider({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
   return (
     <label className="flex items-center gap-2 text-xs font-bold text-muted">
-      🔈
+      <Icon name="volLow" size={16} />
       <input type="range" min={0} max={1} step={0.05} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} className="w-full accent-[var(--accent)]" />
-      🔊
+      <Icon name="volHigh" size={16} />
     </label>
   );
 }
@@ -55,7 +56,7 @@ export function SoundPanel() {
 
   return (
     <div className="card space-y-5 p-5">
-      <p className="font-display text-lg font-bold">Sounds 🎧</p>
+      <p className="font-display text-lg font-bold"><span className="inline-flex items-center gap-2"><Icon name="headphones" className="text-accent-ink" /> Sounds</span></p>
 
       <div>
         <p className="text-xs font-bold tracking-widest text-muted">WHEN TIME&apos;S UP</p>
@@ -73,7 +74,7 @@ export function SoundPanel() {
               <option key={a.id} value={a.id}>{a.label}</option>
             ))}
           </select>
-          <button onClick={() => playAlarm(p.alarm, p.alarmVol)} className="btn btn-ghost px-3 py-2 text-sm" title="Test sound">▶</button>
+          <button onClick={() => playAlarm(p.alarm, p.alarmVol)} className="btn btn-ghost px-3 py-2 text-sm" title="Test sound" aria-label="Test sound"><Icon name="play" size={16} /></button>
         </div>
         <div className="mt-2"><Slider label="Alarm volume" value={p.alarmVol} onChange={(v) => set({ alarmVol: v })} /></div>
       </div>
@@ -90,9 +91,9 @@ export function SoundPanel() {
                 setPlaying(a.id);
                 set({ ambience: a.id });
               }}
-              className={`rounded-full border-[1.5px] px-2.5 py-1 text-xs font-bold ${playing === a.id ? "border-accent bg-softer text-accent-ink" : "border-line text-muted"}`}
+              className={`inline-flex items-center gap-1 rounded-full border-[1.5px] px-2.5 py-1 text-xs font-bold ${playing === a.id ? "border-accent bg-softer text-accent-ink" : "border-line text-muted"}`}
             >
-              {a.icon} {a.label}
+              <Icon name={a.icon} size={14} /> {a.label}
             </button>
           ))}
         </div>
@@ -106,15 +107,15 @@ export function SoundPanel() {
       <div>
         <p className="text-xs font-bold tracking-widest text-muted">MUSIC</p>
         {TRACKS.length === 0 ? (
-          <p className="mt-2 rounded-2xl bg-softer p-3 text-xs text-muted">Lo-fi music is coming soon 🎶</p>
+          <p className="mt-2 rounded-2xl bg-softer p-3 text-xs text-muted">Lo-fi music is coming soon.</p>
         ) : (
           <>
             <div className="mt-2 flex items-center gap-2">
-              <button onClick={() => playTrack(music.index - 1, p.musicVol)} className="grid size-9 place-items-center rounded-full hover:bg-softer" aria-label="Previous">⏮</button>
+              <button onClick={() => playTrack(music.index - 1, p.musicVol)} className="grid size-9 place-items-center rounded-full hover:bg-softer" aria-label="Previous"><Icon name="prev" size={18} /></button>
               <button onClick={() => toggleMusic(p.musicVol)} className="grid size-11 place-items-center rounded-full bg-accent text-white" aria-label={music.playing ? "Pause music" : "Play music"}>
-                {music.playing ? "⏸" : "▶"}
+                <Icon name={music.playing ? "pause" : "play"} size={18} />
               </button>
-              <button onClick={() => playTrack(music.index + 1, p.musicVol)} className="grid size-9 place-items-center rounded-full hover:bg-softer" aria-label="Next">⏭</button>
+              <button onClick={() => playTrack(music.index + 1, p.musicVol)} className="grid size-9 place-items-center rounded-full hover:bg-softer" aria-label="Next"><Icon name="skip" size={18} /></button>
               <div className="min-w-0 flex-1 text-sm">
                 <p className="truncate font-bold">{TRACKS[Math.max(0, music.index)].title}</p>
                 <p className="truncate text-xs text-muted">{TRACKS[Math.max(0, music.index)].artist}</p>
