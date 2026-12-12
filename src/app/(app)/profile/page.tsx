@@ -18,6 +18,9 @@ function InviteBox() {
   }, []);
 
   const link = code ? `${window.location.origin}/?invite=${code}` : "";
+  const message = code
+    ? `Come study with me on Study Buddies! We keep each other on track, log our hours, and see who studies the most each week.\n\nJoin here: ${link}\nInvite code: ${code}`
+    : "";
 
   async function copy(text: string, what: string) {
     try {
@@ -40,8 +43,16 @@ function InviteBox() {
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <span className="rounded-2xl bg-surface px-5 py-2.5 font-display text-2xl font-bold tracking-[0.3em]">{code ?? "······"}</span>
         <button onClick={() => code && copy(code, "code")} className="btn btn-ghost py-2.5"><Icon name={copied === "code" ? "check" : "copy"} size={17} /> {copied === "code" ? "Copied" : "Copy code"}</button>
-        <button onClick={() => link && copy(link, "link")} className="btn btn-primary py-2.5"><Icon name={copied === "link" ? "check" : "link"} size={17} /> {copied === "link" ? "Copied" : "Copy invite link"}</button>
+        <button onClick={() => link && copy(link, "link")} className="btn btn-ghost py-2.5"><Icon name={copied === "link" ? "check" : "link"} size={17} /> {copied === "link" ? "Copied" : "Copy link"}</button>
       </div>
+      {message && (
+        <div className="mt-4 rounded-2xl bg-surface p-4">
+          <p className="whitespace-pre-line text-sm">{message}</p>
+          <button onClick={() => copy(message, "msg")} className="btn btn-primary mt-3 py-2.5">
+            <Icon name={copied === "msg" ? "check" : "mail"} size={17} /> {copied === "msg" ? "Copied! Paste it in your group chat" : "Copy invite message"}
+          </button>
+        </div>
+      )}
       <div className="mt-4 text-sm">
         {confirmNew ? (
           <span className="font-semibold">
