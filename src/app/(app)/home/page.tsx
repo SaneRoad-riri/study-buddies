@@ -6,15 +6,16 @@ import { Avatar, useMe } from "@/components/AppShell";
 import { Icon, RankBadge, type IconName } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { ThemePicker } from "@/components/ThemePicker";
-import { useLeaderboard, useMySessions } from "@/lib/data";
+import { KINDS, daysUntil, useEvents, useLeaderboard, useMySessions, whenLabel } from "@/lib/data";
 import { fmtMinutes, startOfWeek, streakFrom } from "@/lib/time";
 
-const SOON: { icon: IconName; title: string; text: string; bg: string }[] = [
-  { icon: "notes", title: "Shared notes", text: "Upload and share notes with the squad.", bg: "bg-mint" },
-  { icon: "cards", title: "Flashcards", text: "Make decks and flip through them together.", bg: "bg-peach" },
-  { icon: "quiz", title: "Quizzes", text: "Quiz each other before the exam.", bg: "bg-softer" },
-  { icon: "calendar", title: "Schedule", text: "Plan study sessions and exam dates.", bg: "bg-butter" },
-  { icon: "chat", title: "Group chat", text: "Talk, share links, cheer each other on.", bg: "bg-mint" },
+const TOOLS: { href: string; icon: IconName; title: string; text: string; bg: string }[] = [
+  { href: "/notes", icon: "notes", title: "Shared notes", text: "Reviewers, links and files from the squad.", bg: "bg-mint" },
+  { href: "/flashcards", icon: "cards", title: "Flashcards", text: "Make decks and flip through them.", bg: "bg-peach" },
+  { href: "/quizzes", icon: "quiz", title: "Quizzes", text: "Quiz each other before the exam.", bg: "bg-softer" },
+  { href: "/schedule", icon: "calendar", title: "Schedule", text: "Exam dates and study plans.", bg: "bg-butter" },
+  { href: "/chat", icon: "chat", title: "Group chat", text: "Talk, share links, cheer each other on.", bg: "bg-mint" },
+  { href: "/progress", icon: "chart", title: "Progress", text: "Your hours, streaks and subjects.", bg: "bg-peach" },
 ];
 
 export default function Home() {
@@ -27,6 +28,12 @@ export default function Home() {
   }, []);
   const mine = useMySessions(session.user.id, since60);
   const board = useLeaderboard(week);
+  const today = useMemo(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }, []);
+  const events = useEvents(today, null);
 
   const weekMin = mine.rows.filter((r) => new Date(r.ended_at) >= week).reduce((a, r) => a + r.minutes, 0);
   const streak = streakFrom(mine.rows.map((r) => r.ended_at));
@@ -117,15 +124,39 @@ export default function Home() {
           </ol>
         </section>
 
-        <section>
-          <h2 className="font-display text-2xl font-bold">Coming soon</h2>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {SOON.map((f) => (
-              <div key={f.title} className="card p-5">
+        <section className="card p-6">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-xl font-bold">Coming up</h2>
+            <Link href="/schedule" className="text-sm font-bold text-accent-ink"><span className="inline-flex items-center gap-1">Schedule <Icon name="arrowRight" size={14} /></span></Link>
+          </div>
+          <ul className="mt-3 space-y-2">
+            {events.rows.slice(0, 4).map((e) => {
+              const d = daysUntil(e.starts_at);
+              return (
+                <li key={e.id} className="flex items-center gap-3">
+                  <span className="size-2.5 shrink-0 rounded-full" style={{ background: KINDS[e.kind].dot }} />
+                  <span className="min-w-0 flex-1 truncate font-semibold">{e.title}</span>
+                  <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${e.kind === "exam" ? "bg-peach" : "bg-softer"}`}>
+                    {e.kind === "exam" && d > 1 ? `${d} days` : whenLabel(e.starts_at)}
+                  </span>
+                </li>
+              );
+            })}
+            {!events.loading && events.rows.length === 0 && (
+              <li className="rounded-2xl bg-softer p-3 text-sm text-muted">No exams or plans yet. Add your exam dates so everyone can see the countdown.</li>
+            )}
+          </ul>
+        </section>
+
+        <section className="lg:col-span-2">
+          <h2 className="font-display text-2xl font-bold">Study tools</h2>
+          <div className="mt-4 grid grid-cols-2 gap-4 xl:grid-cols-3">
+            {TOOLS.map((f) => (
+              <Link key={f.title} href={f.href} className="card p-5 transition hover:-translate-y-0.5 hover:shadow-md">
                 <div className={`grid size-12 place-items-center rounded-2xl text-accent-ink ${f.bg}`}><Icon name={f.icon} size={24} /></div>
                 <h3 className="mt-4 font-display text-lg font-bold">{f.title}</h3>
                 <p className="mt-1 text-sm text-muted">{f.text}</p>
-              </div>
+              </Link>
             ))}
           </div>
         </section>

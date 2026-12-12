@@ -27,18 +27,18 @@ export type Profile = {
 const PROFILE_COLS = "id, display_name, avatar_url, avatar_emoji, accent, weekly_goal, member, is_admin";
 export const INVITE_KEY = "sb-invite";
 
-const NAV: { href: string | null; icon: IconName; label: string; mobile: string | null }[] = [
+const NAV: { href: string; icon: IconName; label: string; mobile: string | null }[] = [
   { href: "/home", icon: "home", label: "Home", mobile: "Home" },
   { href: "/timer", icon: "timer", label: "Focus timer", mobile: "Focus" },
   { href: "/room", icon: "room", label: "Study call", mobile: "Call" },
-  { href: "/leaderboard", icon: "trophy", label: "Leaderboard", mobile: "Ranks" },
+  { href: "/chat", icon: "chat", label: "Group chat", mobile: "Chat" },
+  { href: "/notes", icon: "notes", label: "Notes", mobile: null },
+  { href: "/flashcards", icon: "cards", label: "Flashcards", mobile: null },
+  { href: "/quizzes", icon: "quiz", label: "Quizzes", mobile: null },
+  { href: "/schedule", icon: "calendar", label: "Schedule", mobile: null },
+  { href: "/leaderboard", icon: "trophy", label: "Leaderboard", mobile: null },
   { href: "/progress", icon: "chart", label: "Progress", mobile: null },
-  { href: "/profile", icon: "user", label: "Profile", mobile: "Me" },
-  { href: null, icon: "notes", label: "Notes", mobile: null },
-  { href: null, icon: "cards", label: "Flashcards", mobile: null },
-  { href: null, icon: "quiz", label: "Quizzes", mobile: null },
-  { href: null, icon: "calendar", label: "Schedule", mobile: null },
-  { href: null, icon: "chat", label: "Group chat", mobile: null },
+  { href: "/profile", icon: "user", label: "Profile", mobile: null },
 ];
 
 type Me = { session: Session; profile: Profile; name: string; reloadProfile: () => Promise<void>; buddies: Buddy[] };
@@ -254,26 +254,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="font-display text-xl font-bold">study buddies</span>
           </Link>
           <nav className="flex flex-col gap-0.5">
-            {NAV.map((n) =>
-              n.href ? (
-                <Link
-                  key={n.label}
-                  href={n.href}
-                  className={`flex items-center gap-3 rounded-2xl px-4 py-2.5 font-semibold transition ${
-                    path === n.href ? "bg-soft text-accent-ink" : "text-muted hover:bg-softer hover:text-ink"
-                  }`}
-                >
-                  <Icon name={n.icon} />
-                  {n.label}
-                </Link>
-              ) : (
-                <span key={n.label} className="flex items-center gap-3 rounded-2xl px-4 py-2 font-semibold text-muted/60" title="Coming soon">
-                  <Icon name={n.icon} className="opacity-60" />
-                  {n.label}
-                  <span className="ml-auto rounded-full bg-softer px-2 py-0.5 text-[10px] font-bold tracking-wide">SOON</span>
-                </span>
-              ),
-            )}
+            {NAV.map((n) => (
+              <Link
+                key={n.label}
+                href={n.href}
+                className={`flex items-center gap-3 rounded-2xl px-4 py-2.5 font-semibold transition ${
+                  path === n.href ? "bg-soft text-accent-ink" : "text-muted hover:bg-softer hover:text-ink"
+                }`}
+              >
+                <Icon name={n.icon} />
+                {n.label}
+              </Link>
+            ))}
           </nav>
           <button onClick={() => supabase.auth.signOut()} className="mt-auto rounded-2xl px-4 py-2.5 text-left font-semibold text-muted hover:bg-softer">
             <span className="flex items-center gap-3"><Icon name="logout" /> Sign out</span>
@@ -296,15 +288,55 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <main className="flex-1 px-5 pb-28 pt-4 sm:px-10 md:pb-10">{children}</main>
         </div>
 
-        <nav className="fixed inset-x-3 bottom-3 z-20 flex justify-around rounded-full border-[1.5px] border-line bg-surface/95 p-1.5 shadow-lg backdrop-blur md:hidden">
-          {NAV.filter((n) => n.href && n.mobile).map((n) => (
-            <Link key={n.label} href={n.href!} className={`flex flex-1 flex-col items-center rounded-full py-1.5 text-[11px] font-bold ${path === n.href ? "bg-soft text-accent-ink" : "text-muted"}`}>
-              <Icon name={n.icon} size={22} />
-              {n.mobile}
-            </Link>
-          ))}
-        </nav>
+        <MobileNav path={path} />
       </div>
     </Ctx.Provider>
+  );
+}
+
+function MobileNav({ path }: { path: string }) {
+  const [open, setOpen] = useState(false);
+  const extra = NAV.filter((n) => !n.mobile);
+  const inMore = extra.some((n) => n.href === path);
+  return (
+    <>
+      {open && (
+        <div className="fixed inset-0 z-30 bg-black/30 md:hidden" onClick={() => setOpen(false)}>
+          <div className="card absolute inset-x-3 bottom-20 grid grid-cols-3 gap-2 p-3" onClick={(e) => e.stopPropagation()}>
+            {extra.map((n) => (
+              <Link
+                key={n.label}
+                href={n.href}
+                onClick={() => setOpen(false)}
+                className={`flex flex-col items-center gap-1 rounded-2xl px-2 py-3 text-center text-xs font-bold ${path === n.href ? "bg-soft text-accent-ink" : "text-muted hover:bg-softer"}`}
+              >
+                <Icon name={n.icon} size={24} />
+                {n.label}
+              </Link>
+            ))}
+            <button onClick={() => supabase.auth.signOut()} className="flex flex-col items-center gap-1 rounded-2xl px-2 py-3 text-xs font-bold text-muted hover:bg-softer">
+              <Icon name="logout" size={24} />
+              Sign out
+            </button>
+          </div>
+        </div>
+      )}
+      <nav className="fixed inset-x-3 bottom-3 z-40 flex justify-around rounded-full border-[1.5px] border-line bg-surface/95 p-1.5 shadow-lg backdrop-blur md:hidden">
+        {NAV.filter((n) => n.mobile).map((n) => (
+          <Link key={n.label} href={n.href} onClick={() => setOpen(false)} className={`flex flex-1 flex-col items-center rounded-full py-1.5 text-[11px] font-bold ${path === n.href ? "bg-soft text-accent-ink" : "text-muted"}`}>
+            <Icon name={n.icon} size={22} />
+            {n.mobile}
+          </Link>
+        ))}
+        <button
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className={`flex flex-1 flex-col items-center rounded-full py-1.5 text-[11px] font-bold ${open || inMore ? "bg-soft text-accent-ink" : "text-muted"}`}
+        >
+          <Icon name={open ? "close" : "more"} size={22} />
+          More
+        </button>
+      </nav>
+    </>
   );
 }

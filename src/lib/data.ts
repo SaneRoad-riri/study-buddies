@@ -65,3 +65,72 @@ export async function logSession(subject: string, minutes: number, startedAt: Da
     started_at: startedAt.toISOString(),
   });
 }
+
+export type Member = { id: string; display_name: string | null; avatar_url: string | null; avatar_emoji: string | null; accent: string | null };
+
+let membersCache: Promise<Map<string, Member>> | null = null;
+/** Everyone in the squad, by id (cached for the visit). */
+export function useMembers() {
+  const [map, setMap] = useState<Map<string, Member>>(new Map());
+  useEffect(() => {
+    if (!membersCache)
+      membersCache = Promise.resolve(
+        supabase.from("profiles").select("id, display_name, avatar_url, avatar_emoji, accent").eq("member", true),
+      ).then(({ data }) => new Map((data ?? []).map((m) => [m.id, m as Member])));
+    membersCache.then(setMap);
+  }, []);
+  return map;
+}
+
+export type EventKind = "exam" | "study" | "deadline" | "other";
+export type StudyEvent = { id: number; owner_id: string; title: string; kind: EventKind; starts_at: string; note: string | null; created_at: string };
+
+export const KINDS: Record<EventKind, { label: string; bg: string; dot: string }> = {
+  exam: { label: "Exam", bg: "bg-peach", dot: "#f08a7e" },
+  study: { label: "Study session", bg: "bg-mint", dot: "#5bbf94" },
+  deadline: { label: "Deadline", bg: "bg-butter", dot: "#e0b23c" },
+  other: { label: "Other", bg: "bg-softer", dot: "var(--accent)" },
+};
+
+/** Shared calendar events from `from` (inclusive) to `to` (exclusive), live-updated. */
+export function useEvents(from: Date, to: Date | null) {
+  const [rows, setRows] = useState<StudyEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const fromIso = from.toISOString();
+  const toIso = to?.toISOString() ?? null;
+  const reload = useCallback(async () => {
+    let q = supabase.from("events").select("*").gte("starts_at", fromIso).order("starts_at").limit(300);
+    if (toIso) q = q.lt("starts_at", toIso);
+    const { data } = await q;
+    setRows((data ?? []) as StudyEvent[]);
+    setLoading(false);
+  }, [fromIso, toIso]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    reload();
+    const ch = supabase
+      .channel(`events-${fromIso}-${toIso}-${Math.random().toString(36).slice(2)}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "events" }, () => reload())
+      .subscribe();
+    return () => {
+      supabase.removeChannel(ch);
+    };
+  }, [reload, fromIso, toIso]);
+  return { rows, loading, reload };
+}
+
+export function daysUntil(iso: string) {
+  const a = new Date();
+  a.setHours(0, 0, 0, 0);
+  const b = new Date(iso);
+  b.setHours(0, 0, 0, 0);
+  return Math.round((b.getTime() - a.getTime()) / 86400000);
+}
+
+export function whenLabel(iso: string) {
+  const d = daysUntil(iso);
+  if (d === 0) return "Today";
+  if (d === 1) return "Tomorrow";
+  if (d > 1 && d < 7) return `In ${d} days`;
+  return new Date(iso).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}

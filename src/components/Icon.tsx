@@ -201,6 +201,25 @@ const PATHS = {
       <path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4" />
     </>
   ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  more: (
+    <>
+      <rect x="4" y="4" width="6.5" height="6.5" rx="2" style={S} />
+      <rect x="13.5" y="4" width="6.5" height="6.5" rx="2" />
+      <rect x="4" y="13.5" width="6.5" height="6.5" rx="2" />
+      <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2" style={S} />
+    </>
+  ),
+  send: <path d="M4.5 11.5 19.5 4.5l-5 15-3-6.5z" style={S} />,
+  trash: (
+    <>
+      <path d="M6.5 7.5h11l-1 12h-9z" style={S} />
+      <path d="M4.5 7.5h15M9.5 7.5V5h5v2.5M10.5 11v5M13.5 11v5" />
+    </>
+  ),
+  pin: <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11zM12 12.3a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6z" style={S} />,
+  chevLeft: <path d="M14.5 6 8.5 12l6 6" />,
+  chevRight: <path d="m9.5 6 6 6-6 6" />,
 } as const;
 
 export type IconName = keyof typeof PATHS;
