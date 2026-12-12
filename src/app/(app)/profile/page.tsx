@@ -6,6 +6,7 @@ import { CRITTERS } from "@/components/Critters";
 import { Icon } from "@/components/Icon";
 import { MySubjects, Notifications } from "@/components/ProfileExtras";
 import { ThemePicker } from "@/components/ThemePicker";
+import { openTour } from "@/components/Tour";
 import { supabase } from "@/lib/supabase";
 
 
@@ -174,7 +175,10 @@ export default function ProfilePage() {
 
       {profile.is_admin && <InviteBox />}
 
-      <button onClick={() => supabase.auth.signOut()} className="btn btn-ghost w-full sm:w-auto"><Icon name="logout" size={18} /> Sign out</button>
+      <div className="flex flex-wrap gap-2">
+        <button onClick={openTour} className="btn btn-ghost w-full sm:w-auto"><Icon name="sparkle" size={18} /> Take the tour again</button>
+        <button onClick={() => supabase.auth.signOut()} className="btn btn-ghost w-full sm:w-auto"><Icon name="logout" size={18} /> Sign out</button>
+      </div>
     </div>
   );
 }

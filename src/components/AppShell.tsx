@@ -8,6 +8,7 @@ import { CritterFace, isCritter } from "@/components/Critters";
 import { Icon, type IconName } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { ModeToggle } from "@/components/ThemePicker";
+import { Tour } from "@/components/Tour";
 import { useSession } from "@/lib/auth";
 import { type Buddy, TIMER_EVENT, readMyStatus } from "@/lib/presence";
 import { registerSW } from "@/lib/push";
@@ -248,17 +249,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (loading || !session || !profile) {
     return (
-      <div className="grid min-h-screen place-items-center p-6 text-center">
-        <div>
-          <div className="floaty mx-auto w-fit"><Mascot size={72} mood="sleepy" /></div>
-          {profileError && (
+      profileError ? (
+        <div className="grid min-h-screen place-items-center p-6 text-center">
+          <div>
+            <div className="mx-auto w-fit"><Mascot size={72} mood="sleepy" /></div>
             <p className="mt-4 max-w-sm text-sm text-muted">
               Couldn&apos;t load your profile ({profileError}).{" "}
               <button className="font-bold text-accent-ink underline" onClick={() => location.reload()}>Try again</button>
             </p>
-          )}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="flex min-h-screen" aria-busy="true" aria-label="Loading">
+          <div className="hidden w-64 shrink-0 flex-col gap-3 border-r-[1.5px] border-line bg-surface p-5 md:flex">
+            <div className="mb-4 flex items-center gap-2.5"><div className="rounded-2xl bg-softer p-1"><Mascot size={34} /></div><div className="skeleton h-5 w-28" /></div>
+            {Array.from({ length: 9 }, (_, i) => <div key={i} className="skeleton h-9 rounded-2xl" />)}
+          </div>
+          <div className="flex-1 space-y-5 px-5 pt-20 sm:px-10">
+            <div className="skeleton h-48 rounded-[1.5rem]" />
+            <div className="grid gap-4 sm:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-24 rounded-[1.5rem]" />)}</div>
+            <div className="skeleton h-64 rounded-[1.5rem]" />
+          </div>
+        </div>
+      )
     );
   }
 
@@ -330,6 +343,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <MobileNav path={path} unread={unread} />
+        <Tour name={name} />
       </div>
     </Ctx.Provider>
   );

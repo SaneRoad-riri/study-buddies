@@ -4,11 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
+import { Celebrate } from "@/components/Celebrate";
+import { supabase } from "@/lib/supabase";
 import { logSession, useMySessions } from "@/lib/data";
 import { SoundPanel } from "@/components/SoundPanel";
 import { playAlarm } from "@/lib/sound";
 import { TIMER_EVENT, TIMER_KEY } from "@/lib/presence";
-import { fmtMinutes, startOfDay } from "@/lib/time";
+import { fmtMinutes, startOfDay, startOfWeek } from "@/lib/time";
 
 type Phase = "focus" | "short" | "long";
 const LABEL: Record<Phase, string> = { focus: "Focus", short: "Short break", long: "Long break" };
@@ -17,7 +19,8 @@ const BREAK: Record<Exclude<Phase, "focus">, number> = { short: 5, long: 15 };
 const AUTO_KEY = "sb-focusmode"; // "1" = open focus mode by itself when a round starts
 
 export default function TimerPage() {
-  const { session, buddies } = useMe();
+  const { session, buddies, profile } = useMe();
+  const weeklyGoal = profile.weekly_goal;
   const todayStart = useMemo(() => startOfDay(), []);
   const today = useMySessions(session.user.id, todayStart);
   const reloadToday = today.reload;
@@ -31,6 +34,8 @@ export default function TimerPage() {
   const [toast, setToast] = useState("");
   const [zen, setZen] = useState(false); // full-screen focus mode
   const [autoZen, setAutoZen] = useState(false);
+  const [party, setParty] = useState<{ title: string; sub: string; goal: boolean } | null>(null);
+  const endParty = useCallback(() => setParty(null), []);
   const endAt = useRef<number | null>(null);
   const focusStarted = useRef<Date | null>(null);
 
@@ -84,17 +89,21 @@ export default function TimerPage() {
   };
 
   const save = useCallback(
-    async (minutes: number) => {
+    async (minutes: number, full = false) => {
       if (!focusStarted.current || minutes < 1) return;
       const { error } = await logSession(subject, minutes, focusStarted.current);
       focusStarted.current = null;
-      if (error) flash("Couldn't save that session: " + error.message);
-      else {
-        flash(`+${fmtMinutes(minutes)} added to your hours`);
-        reloadToday();
-      }
+      if (error) return flash("Couldn't save that session: " + error.message);
+      reloadToday();
+      // did this session push you past your weekly goal?
+      const { data } = await supabase.from("study_sessions").select("minutes").eq("user_id", session.user.id).gte("ended_at", startOfWeek().toISOString());
+      const week = (data ?? []).reduce((a, r) => a + r.minutes, 0);
+      if (weeklyGoal > 0 && week >= weeklyGoal && week - minutes < weeklyGoal)
+        setParty({ title: "Weekly goal reached!", sub: `${fmtMinutes(week)} this week. Mochi is so proud of you.`, goal: true });
+      else if (full) setParty({ title: "Session done!", sub: `+${fmtMinutes(minutes)} added to your hours. Time for a break.`, goal: false });
+      else flash(`+${fmtMinutes(minutes)} added to your hours`);
     },
-    [subject, reloadToday],
+    [subject, reloadToday, session.user.id, weeklyGoal],
   );
 
   const switchTo = useCallback(
@@ -118,7 +127,7 @@ export default function TimerPage() {
         endAt.current = null; // make sure a finished round is only saved once
         playAlarm();
         if (phase === "focus") {
-          save(focusLen);
+          save(focusLen, true);
           const next = round + 1;
           setRound(next);
           switchTo(next % 4 === 0 ? "long" : "short");
@@ -249,6 +258,8 @@ export default function TimerPage() {
 
           {toast && <div className="absolute inset-x-0 top-4 mx-auto w-fit rounded-full bg-ink px-4 py-2 text-sm font-bold text-bg shadow-lg">{toast}</div>}
         </section>
+
+        {party && <Celebrate title={party.title} sub={party.sub} sticker={party.goal ? "goodluck" : "done"} onDone={endParty} />}
 
         {zen && (
           <FocusMode

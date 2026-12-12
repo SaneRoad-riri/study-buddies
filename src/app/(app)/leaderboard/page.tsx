@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadingList } from "@/components/ui";
+
 import { useMemo, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon, RankBadge } from "@/components/Icon";
@@ -46,7 +48,7 @@ export default function LeaderboardPage() {
       </div>
 
       {loading ? (
-        <div className="grid h-64 place-items-center"><div className="floaty"><Mascot size={64} mood="sleepy" /></div></div>
+        <div className="mt-6"><LoadingList rows={5} /></div>
       ) : top.length === 0 ? (
         <div className="card mt-6 grid place-items-center gap-3 p-12 text-center">
           <Mascot size={80} mood="wow" />

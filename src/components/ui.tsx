@@ -62,10 +62,51 @@ export function Empty({ title, text, action }: { title: string; text: string; ac
   );
 }
 
-export function Loading() {
+/** Grey placeholder cards while a page loads. */
+export function Loading({ rows = 6 }: { rows?: number }) {
   return (
-    <div className="grid h-64 place-items-center">
-      <div className="floaty"><Mascot size={60} mood="sleepy" /></div>
+    <div className="mt-6" aria-busy="true" aria-label="Loading">
+      <div className="skeleton h-11 w-full max-w-xs rounded-full" />
+      <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="card space-y-3 p-5">
+            <div className="skeleton h-5 w-20 rounded-full" />
+            <div className="skeleton h-6 w-4/5" />
+            <div className="skeleton h-4 w-full" />
+            <div className="skeleton h-4 w-2/3" />
+            <div className="flex items-center gap-2 pt-2">
+              <div className="skeleton size-6 rounded-full" />
+              <div className="skeleton h-3 w-24" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Placeholder rows for lists (leaderboard, chat). */
+export function LoadingList({ rows = 5, bubbles = false }: { rows?: number; bubbles?: boolean }) {
+  return (
+    <div className="space-y-3" aria-busy="true" aria-label="Loading">
+      {Array.from({ length: rows }, (_, i) =>
+        bubbles ? (
+          <div key={i} className={`flex items-end gap-2 ${i % 3 === 1 ? "flex-row-reverse" : ""}`}>
+            {i % 3 !== 1 && <div className="skeleton size-8 shrink-0 rounded-full" />}
+            <div className="skeleton h-10 rounded-3xl" style={{ width: `${30 + ((i * 37) % 35)}%` }} />
+          </div>
+        ) : (
+          <div key={i} className="card flex items-center gap-4 p-4">
+            <div className="skeleton size-8 rounded-full" />
+            <div className="skeleton size-11 rounded-full" />
+            <div className="flex-1 space-y-2">
+              <div className="skeleton h-4 w-1/3" />
+              <div className="skeleton h-3 w-1/2" />
+            </div>
+            <div className="skeleton h-6 w-16" />
+          </div>
+        ),
+      )}
     </div>
   );
 }

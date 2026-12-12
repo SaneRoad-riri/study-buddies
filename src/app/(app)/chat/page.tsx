@@ -6,11 +6,13 @@ import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { CARD_META, CardView, type CardKind, type ChatCard, cleanCard } from "@/components/Share";
 import { REACTIONS, REACTION_LABEL, Reaction, type ReactionId, STICKERS, STICKER_LABEL, Sticker, type StickerId, isReaction, isSticker } from "@/components/Stickers";
+import { LoadingList } from "@/components/ui";
 import { useMembers } from "@/lib/data";
 import { notifyChat } from "@/lib/push";
+import { READ_EVENT, chatReadBeforeOpen, noteChatRead } from "@/lib/unread";
 import { supabase } from "@/lib/supabase";
 
-type Message = { id: number; user_id: string; body: string; created_at: string; reply_to: number | null; card: ChatCard | null; edited_at: string | null; sticker: string | null };
+type Message = { id: number; user_id: string; body: string; created_at: string; reply_to: number | null; card: ChatCard | null; edited_at: string | null; sticker: string | null; pending?: boolean };
 type React_ = { message_id: number; user_id: string; reaction: ReactionId };
 type Quote = Pick<Message, "id" | "user_id" | "body" | "card" | "sticker">;
 
@@ -49,6 +51,14 @@ const snippet = (m: Quote) =>
 
 const same = (a: React_, b: React_) => a.message_id === b.message_id && a.user_id === b.user_id && a.reaction === b.reaction;
 
+/** Whether b sits right under a from the same person (no name, no gap). */
+function joins(a: Message | undefined, b: Message | undefined) {
+  if (!a || !b || b.reply_to || a.user_id !== b.user_id) return false;
+  const da = new Date(a.created_at);
+  const db = new Date(b.created_at);
+  return da.toDateString() === db.toDateString() && db.getTime() - da.getTime() < 5 * 60000;
+}
+
 const names = (list: string[]) => (list.length <= 2 ? list.join(" and ") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
 
 export default function Chat() {
@@ -72,11 +82,16 @@ export default function Chat() {
   const [reactions, setReactions] = useState<React_[]>([]);
   const [reacting, setReacting] = useState<number | null>(null); // message whose reaction bar is open
   const [stickers, setStickers] = useState(false);
+  const [lastRead, setLastRead] = useState<string | null>(null); // for the "New messages" line
+  const [initialIds, setInitialIds] = useState<Set<number> | null>(null); // only newer messages pop in
+  const [newCount, setNewCount] = useState(0);
+  const [atBottom, setAtBottom] = useState(true);
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
   const live = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const lastTyping = useRef(0);
+  const [settled, setSettled] = useState<Set<number>>(new Set()); // my sent messages that already popped in as drafts
 
   useEffect(() => {
     let alive = true;
@@ -87,7 +102,9 @@ export default function Chat() {
       .limit(LIMIT)
       .then(({ data }) => {
         if (!alive) return;
-        setMsgs(((data ?? []) as Message[]).reverse());
+        const rows = ((data ?? []) as Message[]).reverse();
+        setMsgs(rows);
+        setInitialIds(new Set(rows.map((m) => m.id)));
         setLoading(false);
       });
     supabase
@@ -152,6 +169,13 @@ export default function Chat() {
     };
   }, [me]);
 
+  useEffect(() => {
+    const sync = () => setLastRead(chatReadBeforeOpen());
+    sync();
+    window.addEventListener(READ_EVENT, sync);
+    return () => window.removeEventListener(READ_EVENT, sync);
+  }, []);
+
   // forget typing friends who went quiet
   useEffect(() => {
     if (typing.size === 0) return;
@@ -173,6 +197,7 @@ export default function Chat() {
       if (document.visibilityState !== "visible") return;
       const at = new Date().toISOString();
       setReadAt((r) => new Map(r).set(me, at));
+      noteChatRead(at);
       supabase.from("profiles").update({ chat_read_at: at }).eq("id", me).then(() => {});
       live.current?.send({ type: "broadcast", event: "seen", payload: { id: me, at } });
     };
@@ -251,10 +276,40 @@ export default function Chat() {
   }, [msgs, quotes]);
 
   // keep the newest message in view, unless you scrolled up to read
+  const firstScroll = useRef(true);
+  const seenCount = useRef(0);
   useEffect(() => {
     const el = list.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [msgs, typing.size]);
+    if (!el || loading) return;
+    if (firstScroll.current) {
+      firstScroll.current = false;
+      seenCount.current = msgs.length;
+      const line = document.getElementById("new-messages");
+      if (line) line.scrollIntoView({ block: "center" });
+      else el.scrollTop = el.scrollHeight;
+      return;
+    }
+    const added = msgs.slice(seenCount.current).filter((m) => m.user_id !== me).length;
+    seenCount.current = msgs.length;
+    if (stick.current) el.scrollTop = el.scrollHeight;
+    else if (added > 0) setNewCount((n) => n + added);
+  }, [msgs, typing.size, loading, me]);
+
+  function toBottom() {
+    const el = list.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    stick.current = true;
+    setNewCount(0);
+  }
+
+  // the message box grows with what you type
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight + 3, 160) + "px";
+  }, [text]);
 
   const reactionsByMsg = useMemo(() => {
     const out = new Map<number, Map<ReactionId, string[]>>();
@@ -350,21 +405,34 @@ export default function Chat() {
     }
 
     if (!body && !card) return;
-    setSending(true);
     const row: Record<string, unknown> = { body: body.slice(0, 2000) };
     if (replyTo) row.reply_to = replyTo.id;
     if (card) row.card = cleanCard(card);
-    const { data, error } = await supabase.from("messages").insert(row).select(COLS).single();
-    setSending(false);
-    if (error) return setError("Couldn't send. Check your connection and try again.");
+    // show it right away, faded, until it's saved
+    const tempId = -Date.now();
+    const temp: Message = { id: tempId, user_id: me, body: body.slice(0, 2000), created_at: new Date().toISOString(), reply_to: replyTo?.id ?? null, card: card ? cleanCard(card) : null, edited_at: null, sticker: null, pending: true };
+    const was = { text, replyTo, card };
+    setMsgs((cur) => [...cur, temp]);
     setText("");
     setReplyTo(null);
     setCard(null);
     stopTyping();
     stick.current = true;
+    const { data, error } = await supabase.from("messages").insert(row).select(COLS).single();
+    if (error) {
+      setMsgs((cur) => cur.filter((x) => x.id !== tempId));
+      setText(was.text);
+      setReplyTo(was.replyTo);
+      setCard(was.card);
+      return setError("Couldn't send. Check your connection and try again.");
+    }
     const m = data as Message;
+    setSettled((st) => new Set(st).add(m.id));
     notifyChat(m.id);
-    setMsgs((cur) => (cur.some((x) => x.id === m.id) ? cur : [...cur, m]));
+    setMsgs((cur) => {
+      const rest = cur.filter((x) => x.id !== tempId);
+      return rest.some((x) => x.id === m.id) ? rest : [...rest, m];
+    });
   }
 
   async function remove(id: number) {
@@ -375,6 +443,8 @@ export default function Chat() {
   }
 
   const online = buddies.length;
+  // first message from someone else that arrived after you last read the chat
+  const firstNewId = lastRead ? msgs.find((m) => m.user_id !== me && m.id > 0 && new Date(m.created_at).getTime() > new Date(lastRead).getTime())?.id : undefined;
   const typers = [...typing.keys()].map(nameOf);
 
   // "Seen by" under the newest message
@@ -386,7 +456,7 @@ export default function Chat() {
   const everyoneElse = [...members.keys()].filter((id) => id !== me && id !== newest?.user_id).length;
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-12rem)] max-w-4xl flex-col md:h-[calc(100dvh-7rem)]">
+    <div className="mx-auto flex h-[calc(100dvh-12rem)] max-w-6xl flex-col md:h-[calc(100dvh-7rem)]">
       <div className="flex items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-bold">Group chat</h1>
@@ -404,15 +474,22 @@ export default function Chat() {
         </div>
       </div>
 
-      <div className="card mt-4 flex min-h-0 flex-1 flex-col overflow-hidden p-0">
+      <div className="mt-4 grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
+      <div className="card flex min-h-0 flex-col overflow-hidden p-0">
+        <div className="chat-wallpaper relative min-h-0 flex-1">
         <div
           ref={list}
           onScroll={(e) => {
             const el = e.currentTarget;
-            stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            stick.current = bottom;
+            if (bottom !== atBottom) setAtBottom(bottom);
+            if (bottom && newCount) setNewCount(0);
           }}
-          className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5"
+          className="absolute inset-0 overflow-y-auto px-3 py-4 sm:px-5"
         >
+          <div className="flex min-h-full flex-col justify-end">
+          {loading && <div className="pb-2"><LoadingList rows={6} bubbles /></div>}
           {!loading && msgs.length === 0 && (
             <div className="grid h-full place-items-center text-center">
               <div>
@@ -426,16 +503,24 @@ export default function Chat() {
             const prev = msgs[i - 1];
             const d = new Date(m.created_at);
             const newDay = !prev || new Date(prev.created_at).toDateString() !== d.toDateString();
-            const grouped = !newDay && !m.reply_to && prev.user_id === m.user_id && d.getTime() - new Date(prev.created_at).getTime() < 5 * 60000;
+            const grouped = joins(prev, m);
             const mine = m.user_id === me;
             const who = members.get(m.user_id);
             const name = who?.display_name || "Friend";
             const q = m.reply_to ? quoteOf(m.reply_to) : null;
             const showActions = selected === m.id;
-            const next = msgs[i + 1];
-            const lastOfRun = !next || next.user_id !== m.user_id || !!next.reply_to || new Date(next.created_at).getTime() - d.getTime() >= 5 * 60000;
+            const lastOfRun = !joins(m, msgs[i + 1]);
+            const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+            const pop = !!initialIds && !initialIds.has(m.id) && !settled.has(m.id);
             return (
-              <div key={m.id} id={`msg-${m.id}`}>
+              <div key={m.id} id={`msg-${m.id}`} className={`${pop ? "pop-in" : ""} ${m.pending ? "opacity-60" : ""}`}>
+                {m.id === firstNewId && (
+                  <div id="new-messages" className="my-3 flex items-center gap-3 text-xs font-bold text-accent-ink">
+                    <span className="h-px flex-1 bg-accent/50" />
+                    New messages
+                    <span className="h-px flex-1 bg-accent/50" />
+                  </div>
+                )}
                 {newDay && (
                   <div className="my-3 flex items-center gap-3 text-xs font-bold text-muted">
                     <span className="h-px flex-1 bg-line" />
@@ -445,7 +530,7 @@ export default function Chat() {
                 )}
                 <div className={`group flex items-end gap-2 ${mine ? "flex-row-reverse" : ""} ${grouped ? "mt-0.5" : "mt-3"}`}>
                   <div className="w-8 shrink-0">
-                    {!mine && !grouped && <Avatar name={name} url={who?.avatar_url} emoji={who?.avatar_emoji} accent={who?.accent} size={32} />}
+                    {!mine && lastOfRun && <Avatar name={name} url={who?.avatar_url} emoji={who?.avatar_emoji} accent={who?.accent} size={32} />}
                   </div>
                   <div className={`flex max-w-[78%] flex-col ${mine ? "items-end" : "items-start"}`}>
                     {!mine && !grouped && <span className="mb-0.5 ml-1 text-xs font-bold text-muted">{name}</span>}
@@ -483,7 +568,8 @@ export default function Chat() {
                           {m.body.trim() && <div className={m.card ? "px-2 pb-0.5" : ""}><Linkified text={m.body} /></div>}
                         </div>
                       )}
-                      <div className={`shrink-0 items-center ${showActions || reacting === m.id ? "flex" : "hidden group-hover:flex"}`}>
+                      <div className={`shrink-0 items-center ${m.pending ? "hidden" : showActions || reacting === m.id ? "flex" : "hidden group-hover:flex"} ${mine ? "flex-row-reverse" : ""}`}>
+                        <span className="px-1 text-[11px] font-semibold text-muted" title={d.toLocaleString()}>{time}</span>
                         <button onClick={() => setReacting((r) => (r === m.id ? null : m.id))} className="rounded-full p-1.5 text-muted hover:bg-softer hover:text-ink" aria-label="React" title="React">
                           <Icon name="smile" size={15} />
                         </button>
@@ -543,14 +629,14 @@ export default function Chat() {
                         })}
                       </div>
                     )}
-                    {(lastOfRun || m.edited_at) && (
+                    {(m === newest || m.edited_at || m.pending) && (
                       <span className="mx-1 mt-0.5 text-[11px] text-muted">
-                        {lastOfRun && d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
-                        {lastOfRun && m.edited_at && " · "}
+                        {m.pending ? "Sending..." : m === newest && time}
+                        {!m.pending && m === newest && m.edited_at && " · "}
                         {m.edited_at && <span title={`Edited ${new Date(m.edited_at).toLocaleString()}`}>edited</span>}
                       </span>
                     )}
-                    {m === newest && (seenBy.length > 0 || mine) && (
+                    {m === newest && !m.pending && (seenBy.length > 0 || mine) && (
                       <div className={`mx-1 mt-1 flex items-center gap-1.5 text-[11px] font-semibold text-muted ${mine ? "flex-row-reverse" : ""}`} data-testid="seen-by">
                         {seenBy.length > 0 ? (
                           <>
@@ -586,6 +672,19 @@ export default function Chat() {
               {typers.length > 3 ? "Several people are typing..." : `${names(typers)} ${typers.length === 1 ? "is" : "are"} typing...`}
             </div>
           )}
+          </div>
+        </div>
+        {!atBottom && (
+          <button
+            type="button"
+            onClick={toBottom}
+            className="pop-in absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full bg-accent px-3 py-2 text-sm font-bold text-white shadow-lg hover:brightness-105"
+            aria-label="Jump to the latest message"
+          >
+            {newCount > 0 && <span>{newCount} new</span>}
+            <Icon name="chevRight" size={16} className="rotate-90" />
+          </button>
+        )}
         </div>
 
         {mentionQuery !== null && suggestions.length > 0 && (
@@ -722,7 +821,64 @@ export default function Chat() {
         </form>
         {error && <p className="px-4 pb-3 text-sm font-semibold text-red-500">{error}</p>}
       </div>
+      <SquadPanel msgs={msgs} />
+      </div>
     </div>
+  );
+}
+
+/** Desktop side panel: who's here and what's been shared. */
+function SquadPanel({ msgs }: { msgs: Message[] }) {
+  const { session, buddies } = useMe();
+  const members = useMembers();
+  const live = new Map(buddies.map((b) => [b.key, b]));
+  const people = [...members.values()].sort((a, b) => {
+    const rank = (id: string) => (id === session.user.id ? 0 : live.get(id)?.status === "studying" ? 1 : live.has(id) ? 2 : 3);
+    return rank(a.id) - rank(b.id) || (a.display_name ?? "").localeCompare(b.display_name ?? "");
+  });
+  const shared = msgs.filter((m) => m.card && m.id > 0).slice(-6).reverse();
+  return (
+    <aside className="hidden min-h-0 flex-col gap-4 overflow-y-auto lg:flex" aria-label="Squad">
+      <div className="card p-4">
+        <p className="font-display text-lg font-bold">Squad</p>
+        <ul className="mt-3 space-y-3">
+          {people.map((p) => {
+            const b = live.get(p.id) ?? (p.id === session.user.id ? { status: "idle" as const, subject: "" } : undefined);
+            const status = !b ? "Offline" : b.status === "studying" ? b.subject || "Studying" : b.status === "break" ? "On a break" : "Online";
+            return (
+              <li key={p.id} className="flex items-center gap-3">
+                <div className="relative">
+                  <Avatar name={p.display_name || "?"} url={p.avatar_url} emoji={p.avatar_emoji} accent={p.accent} size={34} />
+                  <span
+                    className={`absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-surface ${
+                      !b ? "bg-line" : b.status === "studying" ? "bg-accent" : b.status === "break" ? "bg-amber-400" : "bg-emerald-400"
+                    }`}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold">{p.display_name || "Friend"}{p.id === session.user.id && <span className="font-semibold text-muted"> (you)</span>}</p>
+                  <p className={`flex items-center gap-1 truncate text-xs ${b?.status === "studying" ? "font-semibold text-accent-ink" : "text-muted"}`}>
+                    {b?.status === "studying" && <Icon name="book" size={12} />}
+                    {b?.status === "break" && <Icon name="coffee" size={12} />}
+                    {status}
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <div className="card p-4">
+        <p className="font-display text-lg font-bold">Shared here</p>
+        {shared.length === 0 ? (
+          <p className="mt-2 text-sm text-muted">Notes, decks, quizzes and events shared in chat show up here. Use the + button to share one.</p>
+        ) : (
+          <div className="mt-3 space-y-2">
+            {shared.map((m) => <CardView key={m.id} card={m.card!} compact />)}
+          </div>
+        )}
+      </div>
+    </aside>
   );
 }
 
