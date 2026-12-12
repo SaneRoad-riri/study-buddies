@@ -5,14 +5,16 @@ import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { CARD_META, CardView, type CardKind, type ChatCard, cleanCard } from "@/components/Share";
+import { REACTIONS, REACTION_LABEL, Reaction, type ReactionId, STICKERS, STICKER_LABEL, Sticker, type StickerId, isReaction, isSticker } from "@/components/Stickers";
 import { useMembers } from "@/lib/data";
 import { notifyChat } from "@/lib/push";
 import { supabase } from "@/lib/supabase";
 
-type Message = { id: number; user_id: string; body: string; created_at: string; reply_to: number | null; card: ChatCard | null; edited_at: string | null };
-type Quote = Pick<Message, "id" | "user_id" | "body" | "card">;
+type Message = { id: number; user_id: string; body: string; created_at: string; reply_to: number | null; card: ChatCard | null; edited_at: string | null; sticker: string | null };
+type React_ = { message_id: number; user_id: string; reaction: ReactionId };
+type Quote = Pick<Message, "id" | "user_id" | "body" | "card" | "sticker">;
 
-const COLS = "id, user_id, body, created_at, reply_to, card, edited_at";
+const COLS = "id, user_id, body, created_at, reply_to, card, edited_at, sticker";
 const LIMIT = 150;
 const TYPING_MS = 4000;
 
@@ -42,7 +44,10 @@ function dayLabel(d: Date) {
   return d.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
 }
 
-const snippet = (m: Quote) => m.body.trim() || (m.card ? `${CARD_META[m.card.kind]?.label ?? "Shared"}: ${m.card.title}` : "");
+const snippet = (m: Quote) =>
+  m.body.trim() || (m.card ? `${CARD_META[m.card.kind]?.label ?? "Shared"}: ${m.card.title}` : isSticker(m.sticker) ? `Sticker: ${STICKER_LABEL[m.sticker]}` : "");
+
+const same = (a: React_, b: React_) => a.message_id === b.message_id && a.user_id === b.user_id && a.reaction === b.reaction;
 
 const names = (list: string[]) => (list.length <= 2 ? list.join(" and ") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
 
@@ -64,6 +69,9 @@ export default function Chat() {
   const [flashId, setFlashId] = useState<number | null>(null);
   const [typing, setTyping] = useState<Map<string, number>>(new Map());
   const [readAt, setReadAt] = useState<Map<string, string>>(new Map());
+  const [reactions, setReactions] = useState<React_[]>([]);
+  const [reacting, setReacting] = useState<number | null>(null); // message whose reaction bar is open
+  const [stickers, setStickers] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
@@ -108,6 +116,14 @@ export default function Chat() {
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "messages" }, (p) => {
         const id = (p.old as { id?: number }).id;
         setMsgs((cur) => cur.filter((x) => x.id !== id));
+      })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "message_reactions" }, (p) => {
+        const r = p.new as React_;
+        setReactions((cur) => (cur.some((x) => same(x, r)) ? cur : [...cur, r]));
+      })
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "message_reactions" }, (p) => {
+        const r = p.old as React_;
+        setReactions((cur) => cur.filter((x) => !same(x, r)));
       })
       .subscribe();
 
@@ -168,6 +184,60 @@ export default function Chat() {
     };
   }, [loading, newest?.id, me]);
 
+  // reactions for the loaded messages
+  useEffect(() => {
+    if (loading || !msgs.length) return;
+    supabase
+      .from("message_reactions")
+      .select("message_id, user_id, reaction")
+      .gte("message_id", msgs[0].id)
+      .then(({ data }) => {
+        if (data) setReactions((data as React_[]).filter((r) => isReaction(r.reaction)));
+      });
+  }, [loading]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function toggleReaction(m: Message, r: ReactionId) {
+    setReacting(null);
+    setSelected(null);
+    const mineR: React_ = { message_id: m.id, user_id: me, reaction: r };
+    if (reactions.some((x) => same(x, mineR))) {
+      setReactions((cur) => cur.filter((x) => !same(x, mineR)));
+      const { error } = await supabase.from("message_reactions").delete().match({ message_id: m.id, user_id: me, reaction: r });
+      if (error) setReactions((cur) => [...cur, mineR]);
+    } else {
+      setReactions((cur) => [...cur, mineR]);
+      const { error } = await supabase.from("message_reactions").insert({ message_id: m.id, reaction: r });
+      if (error && error.code !== "23505") setReactions((cur) => cur.filter((x) => !same(x, mineR)));
+    }
+  }
+
+  async function sendSticker(id: StickerId) {
+    setStickers(false);
+    setError("");
+    const row: Record<string, unknown> = { body: "", sticker: id };
+    if (replyTo) row.reply_to = replyTo.id;
+    const { data, error } = await supabase.from("messages").insert(row).select(COLS).single();
+    if (error) return setError("Couldn't send the sticker. Try again.");
+    setReplyTo(null);
+    stick.current = true;
+    const m = data as Message;
+    notifyChat(m.id);
+    setMsgs((cur) => (cur.some((x) => x.id === m.id) ? cur : [...cur, m]));
+  }
+
+  // tapping anywhere else closes the reaction bar and the sticker panel
+  useEffect(() => {
+    if (reacting === null && !stickers) return;
+    const close = (e: PointerEvent) => {
+      const t = e.target as Element;
+      if (t.closest("[role=menu], [aria-label=React], [aria-label=Stickers]")) return;
+      setReacting(null);
+      setStickers(false);
+    };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [reacting, stickers]);
+
   // replies to messages older than the loaded ones
   useEffect(() => {
     const have = new Set(msgs.map((m) => m.id));
@@ -175,7 +245,7 @@ export default function Chat() {
     if (!missing.length) return;
     supabase
       .from("messages")
-      .select("id, user_id, body, card")
+      .select("id, user_id, body, card, sticker")
       .in("id", missing)
       .then(({ data }) => setQuotes((q) => { const n = new Map(q); for (const m of (data ?? []) as Quote[]) n.set(m.id, m); return n; }));
   }, [msgs, quotes]);
@@ -186,6 +256,22 @@ export default function Chat() {
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [msgs, typing.size]);
 
+  const reactionsByMsg = useMemo(() => {
+    const out = new Map<number, Map<ReactionId, string[]>>();
+    for (const r of reactions) {
+      if (!isReaction(r.reaction)) continue;
+      const m = out.get(r.message_id) ?? new Map<ReactionId, string[]>();
+      m.set(r.reaction, [...(m.get(r.reaction) ?? []), r.user_id]);
+      out.set(r.message_id, m);
+    }
+    for (const m of out.values()) {
+      const sorted = [...m.entries()].sort((a, b) => REACTIONS.indexOf(a[0]) - REACTIONS.indexOf(b[0]));
+      m.clear();
+      sorted.forEach(([k, v]) => m.set(k, v));
+    }
+    return out;
+  }, [reactions]);
+  const myReactions = useMemo(() => new Set(reactions.filter((r) => r.user_id === me).map((r) => `${r.message_id}:${r.reaction}`)), [reactions, me]);
   const byId = useMemo(() => new Map(msgs.map((m) => [m.id, m])), [msgs]);
   const quoteOf = (id: number): Quote | undefined => byId.get(id) ?? quotes.get(id);
   const nameOf = (id: string) => (id === me ? "You" : members.get(id)?.display_name?.split(" ")[0] || "Friend");
@@ -375,33 +461,88 @@ export default function Chat() {
                         </span>
                       </button>
                     )}
-                    <div className={`flex max-w-full items-center gap-1 ${mine ? "flex-row-reverse" : ""}`}>
-                      <div
-                        title={d.toLocaleString()}
-                        onClick={() => setSelected((s) => (s === m.id ? null : m.id))}
-                        className={`min-w-0 whitespace-pre-wrap break-words rounded-3xl px-4 py-2 transition-shadow ${mine ? "rounded-br-lg bg-accent text-white" : "rounded-bl-lg bg-softer"} ${
-                          flashId === m.id ? "ring-4 ring-accent/40" : ""
-                        } ${m.card ? "space-y-1.5 px-2 py-2" : ""}`}
-                      >
-                        {m.card && <CardView card={m.card} mine={mine} />}
-                        {m.body.trim() && <div className={m.card ? "px-2 pb-0.5" : ""}><Linkified text={m.body} /></div>}
-                      </div>
-                      <div className={`shrink-0 items-center ${showActions ? "flex" : "hidden group-hover:flex"}`}>
+                    <div className={`relative flex max-w-full items-center gap-1 ${mine ? "flex-row-reverse" : ""}`}>
+                      {isSticker(m.sticker) ? (
+                        <div
+                          title={d.toLocaleString()}
+                          onClick={() => setSelected((s) => (s === m.id ? null : m.id))}
+                          className={`rounded-3xl p-1 transition-shadow ${flashId === m.id ? "ring-4 ring-accent/40" : ""}`}
+                        >
+                          <Sticker id={m.sticker} size={112} />
+                        </div>
+                      ) : (
+                        <div
+                          title={d.toLocaleString()}
+                          onClick={() => setSelected((s) => (s === m.id ? null : m.id))}
+                          onDoubleClick={() => toggleReaction(m, "heart")}
+                          className={`min-w-0 whitespace-pre-wrap break-words rounded-3xl px-4 py-2 transition-shadow ${mine ? "rounded-br-lg bg-accent text-white" : "rounded-bl-lg bg-softer"} ${
+                            flashId === m.id ? "ring-4 ring-accent/40" : ""
+                          } ${m.card ? "space-y-1.5 px-2 py-2" : ""}`}
+                        >
+                          {m.card && <CardView card={m.card} mine={mine} />}
+                          {m.body.trim() && <div className={m.card ? "px-2 pb-0.5" : ""}><Linkified text={m.body} /></div>}
+                        </div>
+                      )}
+                      <div className={`shrink-0 items-center ${showActions || reacting === m.id ? "flex" : "hidden group-hover:flex"}`}>
+                        <button onClick={() => setReacting((r) => (r === m.id ? null : m.id))} className="rounded-full p-1.5 text-muted hover:bg-softer hover:text-ink" aria-label="React" title="React">
+                          <Icon name="smile" size={15} />
+                        </button>
                         <button onClick={() => startReply(m)} className="rounded-full p-1.5 text-muted hover:bg-softer hover:text-ink" aria-label="Reply" title="Reply">
                           <Icon name="reply" size={15} />
                         </button>
                         {mine && (
                           <>
-                            <button onClick={() => startEdit(m)} className="rounded-full p-1.5 text-muted hover:bg-softer hover:text-ink" aria-label="Edit message" title="Edit">
-                              <Icon name="edit" size={15} />
-                            </button>
+                            {!m.sticker && (
+                              <button onClick={() => startEdit(m)} className="rounded-full p-1.5 text-muted hover:bg-softer hover:text-ink" aria-label="Edit message" title="Edit">
+                                <Icon name="edit" size={15} />
+                              </button>
+                            )}
                             <button onClick={() => remove(m.id)} className="rounded-full p-1.5 text-muted hover:bg-softer hover:text-red-500" aria-label="Delete message" title="Delete">
                               <Icon name="trash" size={15} />
                             </button>
                           </>
                         )}
                       </div>
+                      {reacting === m.id && (
+                        <div
+                          role="menu"
+                          aria-label="Pick a reaction"
+                          className={`card absolute bottom-full z-20 mb-1 flex gap-0.5 rounded-full p-1.5 shadow-xl ${mine ? "right-0" : "left-0"}`}
+                        >
+                          {REACTIONS.map((r) => (
+                            <button
+                              key={r}
+                              role="menuitem"
+                              onClick={() => toggleReaction(m, r)}
+                              title={REACTION_LABEL[r]}
+                              aria-label={REACTION_LABEL[r]}
+                              className={`grid size-8 place-items-center rounded-full transition hover:-translate-y-1 sm:size-10 hover:scale-110 hover:bg-softer ${myReactions.has(`${m.id}:${r}`) ? "bg-soft" : ""}`}
+                            >
+                              <Reaction id={r} size={26} />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
+                    {reactionsByMsg.get(m.id) && (
+                      <div className={`-mt-1.5 flex flex-wrap gap-1 ${mine ? "mr-2 justify-end" : "ml-2"}`}>
+                        {[...reactionsByMsg.get(m.id)!.entries()].map(([r, users]) => {
+                          const minePicked = users.includes(me);
+                          return (
+                            <button
+                              key={r}
+                              onClick={() => toggleReaction(m, r)}
+                              title={`${REACTION_LABEL[r]}: ${names(users.map(nameOf))}`}
+                              data-testid="reaction-chip"
+                              className={`flex items-center gap-1 rounded-full border-[1.5px] py-0.5 pl-1 pr-2 text-xs font-bold shadow-sm ${minePicked ? "border-accent bg-soft text-accent-ink" : "border-line bg-surface text-muted"}`}
+                            >
+                              <Reaction id={r} size={18} />
+                              {users.length}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                     {(lastOfRun || m.edited_at) && (
                       <span className="mx-1 mt-0.5 text-[11px] text-muted">
                         {lastOfRun && d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
@@ -500,7 +641,10 @@ export default function Chat() {
           {!editing && (
             <button
               type="button"
-              onClick={() => setPicker((p) => !p)}
+              onClick={() => {
+                setPicker((p) => !p);
+                setStickers(false);
+              }}
               aria-label="Share notes, decks, quizzes or events"
               title="Share notes, decks, quizzes or events"
               aria-expanded={picker}
@@ -508,6 +652,34 @@ export default function Chat() {
             >
               <Icon name={picker ? "close" : "plus"} size={20} />
             </button>
+          )}
+          {!editing && (
+            <button
+              type="button"
+              onClick={() => {
+                setStickers((v) => !v);
+                setPicker(false);
+              }}
+              aria-label="Stickers"
+              title="Mochi stickers"
+              aria-expanded={stickers}
+              className={`grid size-11 shrink-0 place-items-center rounded-full border-[1.5px] transition ${stickers ? "border-accent bg-softer text-accent-ink" : "border-line text-muted hover:bg-softer"}`}
+            >
+              <Icon name={stickers ? "close" : "sticker"} size={20} />
+            </button>
+          )}
+          {stickers && (
+            <div role="dialog" aria-label="Stickers" className="card absolute bottom-full left-3 right-3 z-20 mb-2 p-3 shadow-xl sm:right-auto sm:w-[26rem]" onKeyDown={(e) => e.key === "Escape" && setStickers(false)}>
+              <p className="px-1 pb-2 text-sm font-bold text-muted">Mochi stickers{replyTo ? ` · replying to ${nameOf(replyTo.user_id)}` : ""}</p>
+              <div className="grid grid-cols-4 gap-1">
+                {STICKERS.map((id) => (
+                  <button key={id} type="button" onClick={() => sendSticker(id)} title={STICKER_LABEL[id]} className="flex flex-col items-center gap-1 rounded-2xl p-1.5 transition hover:-translate-y-0.5 hover:bg-softer">
+                    <Sticker id={id} size={64} label={false} />
+                    <span className="text-center text-[11px] font-bold leading-tight text-accent-ink">{STICKER_LABEL[id]}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
           {picker && (
             <SharePicker
@@ -541,7 +713,7 @@ export default function Chat() {
             }}
             rows={1}
             maxLength={2000}
-            placeholder={editing ? "Edit your message" : card ? "Add a message (optional)" : "Message the squad"}
+            placeholder={editing ? "Edit your message" : card ? "Add a message (optional)" : "Say something"}
             className="input max-h-32 min-h-11 flex-1 resize-none py-2.5"
           />
           <button className="btn btn-primary size-11 shrink-0 p-0" disabled={(!text.trim() && !card && !editing?.card) || sending} aria-label={editing ? "Save edit" : "Send"}>
