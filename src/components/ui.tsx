@@ -243,6 +243,21 @@ export function AiBox({
   const [count, setCount] = useState(defaultCount);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
+  async function readFile(f: File | undefined) {
+    if (!f) return;
+    setError("");
+    setInfo("Reading " + f.name + "...");
+    try {
+      const { extractText } = await import("@/lib/pdf");
+      const r = await extractText(f, f.name);
+      setText(r.text);
+      setInfo(r.usedPages < r.pages ? `Read pages 1 to ${r.usedPages} of ${r.pages} (the AI takes about 12 pages at a time).` : `Read ${f.name}${r.pages > 1 ? ` (${r.pages} pages)` : ""}.`);
+    } catch (e) {
+      setInfo("");
+      setError(e instanceof Error ? e.message : "Couldn't read that file.");
+    }
+  }
   async function go() {
     setBusy(true);
     setError("");
@@ -259,11 +274,16 @@ export function AiBox({
         <p className="flex items-center gap-1.5 font-bold text-accent-ink"><Icon name="sparkle" size={18} /> {label}</p>
         <button type="button" onClick={onClose} className="text-muted hover:text-ink" aria-label="Close"><Icon name="close" size={16} /></button>
       </div>
+      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed border-accent bg-surface px-3 py-3 text-sm font-bold text-accent-ink hover:bg-soft">
+        <Icon name="notes" size={18} /> Upload a PDF
+        <input type="file" accept=".pdf,.txt,application/pdf,text/plain" className="hidden" onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = ""; }} />
+      </label>
+      {info && <p className="text-xs font-semibold text-muted">{info}</p>}
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={6}
-        placeholder="Paste your lesson, reviewer or lecture notes here..."
+        placeholder="...or paste your lesson, reviewer or lecture notes here"
         className="input min-h-32 bg-surface"
       />
       <div className="flex flex-wrap items-center justify-between gap-3">

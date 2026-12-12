@@ -38,7 +38,16 @@ export async function enablePush(): Promise<PushState> {
   const reg = (await registerSW())!;
   await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC) });
+  if (!sub) {
+    try {
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC) });
+    } catch (e) {
+      const brave = !!(navigator as unknown as { brave?: unknown }).brave;
+      if (brave)
+        throw new Error('Brave blocks notifications by default. Open brave://settings/privacy, turn on "Use Google services for push messaging", restart Brave and try again.');
+      throw new Error("Your browser couldn't set up notifications (" + (e instanceof Error ? e.message : "unknown error") + "). Try again, or use Chrome, Edge, Firefox or Safari.");
+    }
+  }
   const j = sub.toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } };
   await supabase.from("push_subscriptions").delete().eq("endpoint", j.endpoint);
   const { error } = await supabase.from("push_subscriptions").insert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });

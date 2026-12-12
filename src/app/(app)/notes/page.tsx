@@ -23,6 +23,16 @@ type Note = {
 };
 
 const MAX_MB = 10;
+const ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx,.ppt,.pptx,.txt";
+const isReadable = (name: string | null | undefined) => !!name && /\.(pdf|txt)$/i.test(name);
+
+/** Text from a note's attached PDF/.txt (downloaded from storage). */
+async function storedFileText(path: string, name: string) {
+  const { data, error } = await supabase.storage.from("notes").download(path);
+  if (error || !data) throw new Error("Couldn't open the attached file.");
+  const { extractText } = await import("@/lib/pdf");
+  return extractText(data, name);
+}
 
 function Linkified({ text }: { text: string }) {
   const parts = text.split(/(https?:\/\/[^\s]+)/g);
@@ -53,6 +63,26 @@ function Editor({ note, onSaved, onClose }: { note: Partial<Note> | null; onSave
   const [file, setFile] = useState<File | null>(null);
   const [removeFile, setRemoveFile] = useState(false);
   const [ai, setAi] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiInfo, setAiInfo] = useState("");
+  const readable = file ? isReadable(file.name) : !removeFile && isReadable(note?.file_name) && !!note?.file_path;
+
+  async function notesFromFile() {
+    setAiBusy(true);
+    setError("");
+    setAiInfo("");
+    try {
+      const { extractText } = await import("@/lib/pdf");
+      const r = file ? await extractText(file, file.name) : await storedFileText(note!.file_path!, note!.file_name!);
+      const out = await aiGenerate("notes", r.text);
+      setBody((b) => (b.trim() ? b.trimEnd() + "\n\n" : "") + out.body);
+      if (!title.trim() && out.title) setTitle(out.title);
+      if (r.usedPages < r.pages) setAiInfo(`Used pages 1 to ${r.usedPages} of ${r.pages}. For the rest, make another note.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+    }
+    setAiBusy(false);
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -112,22 +142,48 @@ function Editor({ note, onSaved, onClose }: { note: Partial<Note> | null; onSave
       <Field label="Note">
         <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={50000} rows={10} className="input min-h-48 resize-y leading-relaxed" placeholder="Write your notes here. Links will be clickable." />
       </Field>
-      <Field label="Attachment" hint={`PDF, image, Word or PowerPoint. Up to ${MAX_MB} MB.`}>
-        {note?.file_name && !removeFile && !file ? (
+      <Field label="Attachment" hint={`PDF, image, Word or PowerPoint. Up to ${MAX_MB} MB. The AI can read PDF and .txt files.`}>
+        {note?.file_name && !file ? (
+          removeFile ? (
+            <div className="flex items-center gap-2 rounded-2xl bg-peach px-3 py-2 text-sm">
+              <Icon name="trash" size={16} />
+              <span className="min-w-0 flex-1 truncate font-semibold">{note.file_name} will be deleted when you save</span>
+              <button type="button" onClick={() => setRemoveFile(false)} className="text-xs font-bold underline">Undo</button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 rounded-2xl bg-softer px-3 py-2 text-sm">
+              <Icon name="notes" size={16} />
+              <span className="min-w-0 flex-1 truncate font-semibold">{note.file_name}</span>
+              <label className="cursor-pointer text-xs font-bold text-accent-ink underline">
+                Replace
+                <input type="file" accept={ACCEPT} className="hidden" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+              </label>
+              <button type="button" onClick={() => setRemoveFile(true)} className="inline-flex items-center gap-1 text-xs font-bold text-red-500"><Icon name="trash" size={14} /> Delete file</button>
+            </div>
+          )
+        ) : file ? (
           <div className="flex items-center gap-2 rounded-2xl bg-softer px-3 py-2 text-sm">
             <Icon name="notes" size={16} />
-            <span className="min-w-0 flex-1 truncate font-semibold">{note.file_name}</span>
-            <button type="button" onClick={() => setRemoveFile(true)} className="text-xs font-bold text-muted underline">Remove</button>
+            <span className="min-w-0 flex-1 truncate font-semibold">{file.name}</span>
+            <button type="button" onClick={() => setFile(null)} className="grid size-6 place-items-center rounded-full text-muted hover:bg-soft" aria-label="Remove this file"><Icon name="close" size={14} /></button>
           </div>
         ) : (
           <input
             type="file"
-            accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx,.ppt,.pptx,.txt"
+            accept={ACCEPT}
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             className="block w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-softer file:px-4 file:py-2 file:font-bold file:text-accent-ink"
           />
         )}
       </Field>
+      {readable && (
+        <div>
+          <button type="button" onClick={notesFromFile} disabled={aiBusy} className="btn btn-ghost w-full py-2 disabled:opacity-50">
+            <Icon name="sparkle" size={16} /> {aiBusy ? "Reading the PDF and writing notes..." : "Write the note from this PDF with AI"}
+          </button>
+          {aiInfo && <p className="mt-1.5 text-xs font-semibold text-muted">{aiInfo}</p>}
+        </div>
+      )}
       {error && <p className="rounded-2xl bg-peach p-3 text-sm font-semibold">{error}</p>}
       <div className="flex justify-end gap-2 pt-2">
         <button type="button" onClick={onClose} className="btn btn-ghost">Cancel</button>
@@ -146,7 +202,11 @@ function StudyFromNote({ note }: { note: Note }) {
     setBusy(kind);
     setError("");
     try {
-      const text = `${note.title}\n\n${note.body}`;
+      let text = `${note.title}\n\n${note.body}`;
+      if (note.file_path && isReadable(note.file_name)) {
+        const f = await storedFileText(note.file_path, note.file_name!);
+        text += "\n\n" + f.text;
+      }
       const r = kind === "flashcards" ? await aiGenerate("flashcards", text, 12) : await aiGenerate("quiz", text, 8);
       saveDraft(kind, { ...r, title: r.title || note.title }, note.subject);
       router.push(kind === "flashcards" ? "/flashcards" : "/quizzes");
@@ -162,7 +222,7 @@ function StudyFromNote({ note }: { note: Note }) {
         <button onClick={() => make("flashcards")} disabled={!!busy} className="btn btn-ghost bg-surface py-2 disabled:opacity-50"><Icon name="cards" size={16} /> {busy === "flashcards" ? "Making cards..." : "Make flashcards"}</button>
         <button onClick={() => make("quiz")} disabled={!!busy} className="btn btn-ghost bg-surface py-2 disabled:opacity-50"><Icon name="quiz" size={16} /> {busy === "quiz" ? "Writing quiz..." : "Make a quiz"}</button>
       </div>
-      <p className="mt-2 text-xs text-muted">You can edit everything before saving.</p>
+      <p className="mt-2 text-xs text-muted">Uses the note{note.file_path && isReadable(note.file_name) ? " and the attached file" : ""}. You can edit everything before saving.</p>
       {error && <p className="mt-2 rounded-xl bg-peach p-2.5 text-sm font-semibold">{error}</p>}
     </div>
   );
@@ -197,6 +257,15 @@ export default function NotesPage() {
     const t = q.trim().toLowerCase();
     return !t || n.title.toLowerCase().includes(t) || n.body.toLowerCase().includes(t) || (n.subject ?? "").toLowerCase().includes(t);
   });
+
+  async function removeFileOf(n: Note) {
+    if (!confirm(`Delete the file "${n.file_name}"? The note itself stays.`)) return;
+    const { error } = await supabase.from("notes").update({ file_path: null, file_name: null, updated_at: new Date().toISOString() }).eq("id", n.id);
+    if (error) return alert("Couldn't delete the file: " + error.message);
+    await supabase.storage.from("notes").remove([n.file_path!]);
+    setViewing({ ...n, file_path: null, file_name: null });
+    load();
+  }
 
   async function remove(n: Note) {
     await supabase.from("notes").delete().eq("id", n.id);
@@ -271,8 +340,13 @@ export default function NotesPage() {
                 <span className="text-sm text-accent-ink">Open</span>
               </button>
             )}
+            {viewing.file_path && viewing.author_id === session.user.id && (
+              <button onClick={() => removeFileOf(viewing)} className="mt-1.5 inline-flex items-center gap-1 px-1 text-xs font-bold text-red-500 hover:underline">
+                <Icon name="trash" size={13} /> Delete this file
+              </button>
+            )}
             {viewing.body && <div className="mt-5 whitespace-pre-wrap break-words leading-relaxed"><Linkified text={viewing.body} /></div>}
-            {viewing.body.trim().length >= 40 && <StudyFromNote note={viewing} />}
+            {(viewing.body.trim().length >= 40 || isReadable(viewing.file_name)) && <StudyFromNote note={viewing} />}
             {viewing.author_id === session.user.id && (
               <div className="mt-8 flex flex-wrap justify-end gap-2 border-t-[1.5px] border-line pt-4">
                 {confirmDel ? (
