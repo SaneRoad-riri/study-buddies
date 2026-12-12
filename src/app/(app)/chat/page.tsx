@@ -5,6 +5,7 @@ import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { useMembers } from "@/lib/data";
+import { notifyChat } from "@/lib/push";
 import { supabase } from "@/lib/supabase";
 
 type Message = { id: number; user_id: string; body: string; created_at: string };
@@ -12,12 +13,14 @@ type Message = { id: number; user_id: string; body: string; created_at: string }
 const LIMIT = 150;
 
 function Linkified({ text }: { text: string }) {
-  const parts = text.split(/(https?:\/\/[^\s]+)/g);
+  const parts = text.split(/(https?:\/\/[^\s]+|@[\p{L}\p{N}_]+)/gu);
   return (
     <>
       {parts.map((p, i) =>
         /^https?:\/\//.test(p) ? (
           <a key={i} href={p} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-2">{p}</a>
+        ) : p.startsWith("@") && p.length > 1 ? (
+          <b key={i} className="font-extrabold">{p}</b>
         ) : (
           <span key={i}>{p}</span>
         ),
@@ -45,6 +48,7 @@ export default function Chat() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const list = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
 
   useEffect(() => {
@@ -82,6 +86,16 @@ export default function Chat() {
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [msgs]);
 
+  const mentionQuery = /(?:^|\s)@([\p{L}\p{N}_]*)$/u.exec(text)?.[1]?.toLowerCase() ?? null;
+  const suggestions =
+    mentionQuery === null
+      ? []
+      : [...members.values()].filter((m) => m.id !== me && m.display_name && m.display_name.toLowerCase().startsWith(mentionQuery)).slice(0, 5);
+  function pickMention(name: string) {
+    setText((t) => t.replace(/@([\p{L}\p{N}_]*)$/u, `@${name} `));
+    box.current?.focus();
+  }
+
   async function send(e?: React.FormEvent) {
     e?.preventDefault();
     const body = text.trim();
@@ -94,6 +108,7 @@ export default function Chat() {
     setText("");
     stick.current = true;
     const m = data as Message;
+    notifyChat(m.id);
     setMsgs((cur) => (cur.some((x) => x.id === m.id) ? cur : [...cur, m]));
   }
 
@@ -188,8 +203,27 @@ export default function Chat() {
           })}
         </div>
 
+        {mentionQuery !== null && suggestions.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 border-t-[1.5px] border-line px-3 pt-2">
+            {suggestions.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => pickMention(m.display_name!.split(" ")[0])}
+                className="flex items-center gap-1.5 rounded-full bg-softer py-1 pl-1 pr-3 text-sm font-bold hover:bg-soft"
+              >
+                <Avatar name={m.display_name!} url={m.avatar_url} emoji={m.avatar_emoji} accent={m.accent} size={22} />
+                {m.display_name}
+              </button>
+            ))}
+            {"everyone".startsWith(mentionQuery) && (
+              <button type="button" onClick={() => pickMention("everyone")} className="rounded-full bg-softer px-3 py-1 text-sm font-bold hover:bg-soft">@everyone</button>
+            )}
+          </div>
+        )}
         <form onSubmit={send} className="flex items-end gap-2 border-t-[1.5px] border-line p-3">
           <textarea
+            ref={box}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
@@ -200,7 +234,7 @@ export default function Chat() {
             }}
             rows={1}
             maxLength={2000}
-            placeholder="Message the squad..."
+            placeholder="Message the squad... (type @ to mention someone)"
             className="input max-h-32 min-h-11 flex-1 resize-none py-2.5"
           />
           <button className="btn btn-primary size-11 shrink-0 p-0" disabled={!text.trim() || sending} aria-label="Send">

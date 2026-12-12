@@ -3,10 +3,12 @@
 import { useMemo } from "react";
 import Link from "next/link";
 import { Avatar, useMe } from "@/components/AppShell";
+import { FocusWall } from "@/components/FocusWall";
 import { Icon, RankBadge, type IconName } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { ThemePicker } from "@/components/ThemePicker";
 import { KINDS, daysUntil, useEvents, useLeaderboard, useMySessions, whenLabel } from "@/lib/data";
+import { useSubjects } from "@/lib/subjects";
 import { fmtMinutes, startOfWeek, streakFrom } from "@/lib/time";
 
 const TOOLS: { href: string; icon: IconName; title: string; text: string; bg: string }[] = [
@@ -33,10 +35,14 @@ export default function Home() {
     d.setHours(0, 0, 0, 0);
     return d;
   }, []);
-  const events = useEvents(today, null);
+  const allEvents = useEvents(today, null);
+  const subs = useSubjects();
+  // home shows your own subjects (plus anything without a subject)
+  const events = { ...allEvents, rows: allEvents.rows.filter((e) => !subs.hasMine || !e.subject || subs.isMine(e.subject) || e.owner_id === session.user.id) };
 
   const weekMin = mine.rows.filter((r) => new Date(r.ended_at) >= week).reduce((a, r) => a + r.minutes, 0);
   const streak = streakFrom(mine.rows.map((r) => r.ended_at));
+  const studiedToday = mine.rows.some((r) => new Date(r.ended_at) >= today);
   const myIdx = board.rows.findIndex((r) => r.user_id === session.user.id);
   const rank = weekMin > 0 && myIdx >= 0 ? `#${myIdx + 1}` : "#–";
 
@@ -92,6 +98,19 @@ export default function Home() {
           </Link>
         ))}
       </section>
+
+      {!mine.loading && streak > 0 && !studiedToday && (
+        <Link href="/timer" className="card mt-6 flex items-center gap-4 border-[#f3b48c] bg-peach p-4 transition hover:-translate-y-0.5">
+          <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-white/60 text-[#e0703a]"><Icon name="flame" size={24} /></div>
+          <div className="min-w-0 flex-1">
+            <p className="font-bold">Your {streak}-day streak ends tonight</p>
+            <p className="text-sm text-ink/70">One focus session today keeps it going.</p>
+          </div>
+          <span className="btn btn-primary hidden shrink-0 sm:inline-flex"><Icon name="play" size={16} /> Start</span>
+        </Link>
+      )}
+
+      <div className="mt-6"><FocusWall /></div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_340px]">
         <section className="card p-6">

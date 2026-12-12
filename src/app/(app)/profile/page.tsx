@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { CRITTERS } from "@/components/Critters";
 import { Icon } from "@/components/Icon";
+import { MySubjects, Notifications } from "@/components/ProfileExtras";
 import { ThemePicker } from "@/components/ThemePicker";
 import { supabase } from "@/lib/supabase";
 
@@ -161,6 +162,9 @@ export default function ProfilePage() {
           {status === "error" && <span className="text-sm font-semibold text-red-500">{error}</span>}
         </div>
       </form>
+
+      <MySubjects />
+      <Notifications />
 
       <section className="card p-6">
         <h2 className="font-display text-xl font-bold">Theme color</h2>

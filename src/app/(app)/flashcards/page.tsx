@@ -4,11 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
-import { Empty, Field, Loading, Modal, PageHeader, SearchBox, SubjectTag } from "@/components/ui";
+import { AiBox, Empty, Field, Loading, Modal, PageHeader, ScopeToggle, SearchBox, SubjectTag } from "@/components/ui";
+import { type AiCards, aiGenerate, takeDraft } from "@/lib/ai";
 import { useMembers } from "@/lib/data";
+import { ensureSubject, useScope, useSubjects } from "@/lib/subjects";
 import { supabase } from "@/lib/supabase";
 
-type Deck = { id: number; owner_id: string; title: string; subject: string | null; created_at: string; cards: { count: number }[] };
+type Deck = { id: number; owner_id: string; title: string; subject: string | null; created_at: string; cards: { count: number }[]; draft?: { front: string; back: string }[] };
 type Card = { id?: number; front: string; back: string };
 
 const shuffle = <T,>(a: T[]) => {
@@ -29,7 +31,8 @@ async function loadCards(deckId: number) {
 function DeckEditor({ deck, subjects, onDone, onClose }: { deck: Partial<Deck>; subjects: string[]; onDone: () => void; onClose: () => void }) {
   const [title, setTitle] = useState(deck.title ?? "");
   const [subject, setSubject] = useState(deck.subject ?? "");
-  const [cards, setCards] = useState<Card[]>([{ front: "", back: "" }, { front: "", back: "" }]);
+  const [cards, setCards] = useState<Card[]>(deck.draft?.length ? deck.draft : [{ front: "", back: "" }, { front: "", back: "" }]);
+  const [ai, setAi] = useState(false);
   const [paste, setPaste] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -59,16 +62,23 @@ function DeckEditor({ deck, subjects, onDone, onClose }: { deck: Partial<Deck>; 
     setBusy(true);
     setError("");
     let id = deck.id;
+    const subj = await ensureSubject(subject);
     if (id) {
-      const r = await supabase.from("decks").update({ title: title.trim(), subject: subject.trim() || null }).eq("id", id);
+      const r = await supabase.from("decks").update({ title: title.trim(), subject: subj }).eq("id", id);
       if (r.error) return (setBusy(false), setError(r.error.message));
-      await supabase.from("cards").delete().eq("deck_id", id);
+      const keep = good.filter((c) => c.id).map((c) => c.id!);
+      const del = supabase.from("cards").delete().eq("deck_id", id);
+      await (keep.length ? del.not("id", "in", `(${keep.join(",")})`) : del);
     } else {
-      const r = await supabase.from("decks").insert({ title: title.trim(), subject: subject.trim() || null }).select("id").single();
+      const r = await supabase.from("decks").insert({ title: title.trim(), subject: subj }).select("id").single();
       if (r.error) return (setBusy(false), setError(r.error.message));
       id = r.data.id;
     }
-    const r2 = await supabase.from("cards").insert(good.map((c, i) => ({ deck_id: id, front: c.front.trim(), back: c.back.trim(), position: i })));
+    const rows = good.map((c, i) => ({ ...(c.id ? { id: c.id } : {}), deck_id: id, front: c.front.trim(), back: c.back.trim(), position: i }));
+    const olds = rows.filter((r) => "id" in r);
+    const news = rows.filter((r) => !("id" in r));
+    const r1 = olds.length ? await supabase.from("cards").upsert(olds) : { error: null };
+    const r2 = r1.error ? r1 : news.length ? await supabase.from("cards").insert(news) : { error: null };
     if (r2.error) return (setBusy(false), setError(r2.error.message));
     onDone();
   }
@@ -101,7 +111,22 @@ function DeckEditor({ deck, subjects, onDone, onClose }: { deck: Partial<Deck>; 
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => setCards((cs) => [...cs, { front: "", back: "" }])} className="btn btn-ghost py-2">+ Add card</button>
         <button type="button" onClick={() => setPaste(paste === null ? "" : null)} className="btn btn-ghost py-2"><Icon name="copy" size={16} /> Paste a list</button>
+        <button type="button" onClick={() => setAi((a) => !a)} className="btn btn-ghost py-2"><Icon name="sparkle" size={16} /> Make cards with AI</button>
       </div>
+      {ai && (
+        <AiBox
+          label="Make flashcards from your notes"
+          countLabel="How many cards"
+          defaultCount={12}
+          onClose={() => setAi(false)}
+          onGenerate={async (text, count) => {
+            const r = await aiGenerate("flashcards", text, count);
+            setCards((cs) => [...cs.filter((c) => c.front.trim() || c.back.trim()), ...r.cards]);
+            if (!title.trim() && r.title) setTitle(r.title);
+            setAi(false);
+          }}
+        />
+      )}
       {paste !== null && (
         <div className="rounded-2xl bg-softer p-4">
           <p className="text-sm font-semibold">One card per line: <code>term - definition</code> (tabs from a spreadsheet work too).</p>
@@ -120,31 +145,83 @@ function DeckEditor({ deck, subjects, onDone, onClose }: { deck: Partial<Deck>; 
 }
 
 /* ---------- study (flip cards) ---------- */
-function Study({ cards: all }: { cards: Card[] }) {
-  const [order, setOrder] = useState(all);
-  const [i, setI] = useState(0);
+type Review = { card_id: number; box: number; due_at: string; lapses: number };
+// days until a card comes back, by box (0 = new / just missed, 5 = known well)
+const GAPS = [0, 1, 3, 7, 14, 30];
+
+async function loadReviews(cardIds: number[]) {
+  if (!cardIds.length) return new Map<number, Review>();
+  const { data } = await supabase.from("card_reviews").select("card_id, box, due_at, lapses").in("card_id", cardIds);
+  return new Map(((data ?? []) as Review[]).map((r) => [r.card_id, r]));
+}
+
+/** Cards that are due or never seen, the ones you keep missing first. */
+function pickDue(cards: Card[], reviews: Map<number, Review>) {
+  const now = Date.now();
+  return cards
+    .filter((c) => {
+      const r = reviews.get(c.id!);
+      return !r || new Date(r.due_at).getTime() <= now;
+    })
+    .sort((a, b) => (reviews.get(b.id!)?.lapses ?? 0) - (reviews.get(a.id!)?.lapses ?? 0));
+}
+
+function nextReviewLabel(reviews: Map<number, Review>, cards: Card[]) {
+  const times = cards.map((c) => reviews.get(c.id!)).filter(Boolean).map((r) => new Date(r!.due_at).getTime());
+  if (!times.length) return null;
+  const t = Math.min(...times);
+  const days = Math.round((t - Date.now()) / 86400000);
+  return days <= 0 ? "later today" : days === 1 ? "tomorrow" : `in ${days} days`;
+}
+
+function Study({ cards: all, due, reviews: initial, practice: startPractice }: { cards: Card[]; due: Card[]; reviews: Map<number, Review>; practice: boolean }) {
+  const { session } = useMe();
+  const [reviews, setReviews] = useState(() => new Map(initial));
+  const [practice, setPractice] = useState(startPractice || due.length === 0);
+  const [queue, setQueue] = useState<Card[]>(() => (startPractice || due.length === 0 ? shuffle(all) : due));
+  const [total, setTotal] = useState(queue.length);
   const [flipped, setFlipped] = useState(false);
-  const [known, setKnown] = useState<Card[]>([]);
-  const [learning, setLearning] = useState<Card[]>([]);
-  const done = i >= order.length;
+  const [knewFirst, setKnewFirst] = useState(0);
+  const [missed, setMissed] = useState<Set<number>>(() => new Set());
+  const done = queue.length === 0;
+
+  function save(c: Card, ok: boolean) {
+    if (practice || !c.id) return;
+    const r = reviews.get(c.id);
+    const wasMissed = missed.has(c.id);
+    const box = ok ? (wasMissed ? 1 : Math.min((r?.box ?? 0) + 1, 5)) : 0;
+    const due_at = new Date(Date.now() + GAPS[box] * 86400000).toISOString();
+    const row = { user_id: session.user.id, card_id: c.id, box, due_at, lapses: (r?.lapses ?? 0) + (ok ? 0 : 1), reviewed_at: new Date().toISOString() };
+    setReviews((m) => new Map(m).set(c.id!, row));
+    supabase.from("card_reviews").upsert(row, { onConflict: "user_id,card_id" }).then(({ error }) => error && console.warn(error.message));
+  }
 
   function mark(ok: boolean) {
-    const c = order[i];
-    (ok ? setKnown : setLearning)((l) => [...l, c]);
+    const [c, ...rest] = queue;
+    save(c, ok);
+    if (ok) {
+      if (!missed.has(c.id ?? -1)) setKnewFirst((n) => n + 1);
+      setQueue(rest);
+    } else {
+      // missed cards come back a few cards later until you get them
+      if (c.id) setMissed((m) => new Set(m).add(c.id!));
+      const at = Math.min(3, rest.length);
+      setQueue([...rest.slice(0, at), c, ...rest.slice(at)]);
+    }
     setFlipped(false);
-    setI(i + 1);
   }
-  function restart(cards: Card[]) {
-    setOrder(cards);
-    setI(0);
-    setKnown([]);
-    setLearning([]);
+  function restart(cards: Card[], asPractice: boolean) {
+    setMissed(new Set());
+    setPractice(asPractice);
+    setQueue(cards);
+    setTotal(cards.length);
+    setKnewFirst(0);
     setFlipped(false);
   }
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (done) return;
+      if (done || (e.target as HTMLElement)?.closest?.("input, textarea")) return;
       if (e.key === " ") {
         e.preventDefault();
         setFlipped((f) => !f);
@@ -156,27 +233,42 @@ function Study({ cards: all }: { cards: Card[] }) {
     return () => window.removeEventListener("keydown", key);
   });
 
-  if (done)
+  if (done) {
+    const next = practice ? null : nextReviewLabel(reviews, all);
     return (
       <div className="py-6 text-center">
         <div className="mx-auto w-fit"><Mascot size={80} mood="wow" /></div>
-        <p className="mt-3 font-display text-2xl font-bold">Deck done!</p>
-        <p className="text-muted">You knew {known.length} of {order.length}.</p>
+        <p className="mt-3 font-display text-2xl font-bold">{practice ? "Deck done!" : "All caught up!"}</p>
+        <p className="text-muted">
+          You got {knewFirst} of {total} on the first try.
+          {missed.size > 0 && !practice && " The ones you missed will come back sooner."}
+        </p>
+        {next && <p className="mt-1 text-sm font-semibold text-accent-ink">Next review {next}</p>}
         <div className="mt-6 flex flex-wrap justify-center gap-2">
-          {learning.length > 0 && <button onClick={() => restart(shuffle(learning))} className="btn btn-primary">Practice the {learning.length} I missed</button>}
-          <button onClick={() => restart(shuffle(all))} className="btn btn-ghost"><Icon name="reset" size={17} /> Start over</button>
+          <button onClick={() => restart(shuffle(all), true)} className="btn btn-ghost"><Icon name="reset" size={17} /> Practice all {all.length} cards</button>
         </div>
       </div>
     );
+  }
 
-  const c = order[i];
+  const c = queue[0];
+  const r = c.id ? reviews.get(c.id) : undefined;
+  const progress = total ? (total - new Set(queue.map((x) => x.id)).size) / total : 0;
   return (
     <div>
       <div className="mb-3 flex items-center justify-between text-sm font-bold text-muted">
-        <span>{i + 1} / {order.length}</span>
-        <button onClick={() => restart(shuffle(all))} className="inline-flex items-center gap-1 hover:text-ink"><Icon name="reset" size={15} /> Shuffle</button>
+        <span>{queue.length} left{practice ? " · practice" : ""}</span>
+        <span className="inline-flex items-center gap-1.5">
+          {!r ? (
+            <span className="rounded-full bg-mint px-2 py-0.5 text-xs">New</span>
+          ) : r.lapses >= 2 ? (
+            <span className="rounded-full bg-peach px-2 py-0.5 text-xs">Tricky one</span>
+          ) : (
+            <span className="rounded-full bg-softer px-2 py-0.5 text-xs">Level {r.box}</span>
+          )}
+        </span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-softer"><div className="h-full bg-accent transition-all" style={{ width: `${(i / order.length) * 100}%` }} /></div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-softer"><div className="h-full bg-accent transition-all" style={{ width: `${progress * 100}%` }} /></div>
 
       <button onClick={() => setFlipped((f) => !f)} className="relative mt-5 block h-64 w-full [perspective:1200px]" aria-label="Flip card">
         <div className="relative size-full transition-transform duration-500 [transform-style:preserve-3d]" style={{ transform: flipped ? "rotateY(180deg)" : undefined }}>
@@ -269,27 +361,41 @@ export default function FlashcardsPage() {
   const [decks, setDecks] = useState<Deck[] | null>(null);
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<Partial<Deck> | null>(null);
-  const [open, setOpen] = useState<{ deck: Deck; mode: "study" | "quiz"; cards: Card[] } | null>(null);
+  const [open, setOpen] = useState<{ deck: Deck; mode: "study" | "quiz" | "practice"; cards: Card[]; due: Card[]; reviews: Map<number, Review> } | null>(null);
+  const [dueMap, setDueMap] = useState<Map<number, number>>(new Map());
+  const subs = useSubjects();
+  const [scope, setScope] = useScope();
   const [confirmDel, setConfirmDel] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     const { data } = await supabase.from("decks").select("id, owner_id, title, subject, created_at, cards(count)").order("created_at", { ascending: false });
     setDecks((data as Deck[]) ?? []);
+    const { data: due } = await supabase.rpc("my_deck_due");
+    setDueMap(new Map(((due ?? []) as { deck_id: number; due: number }[]).map((r) => [r.deck_id, Number(r.due)])));
   }, []);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
 
-  const subjects = useMemo(() => [...new Set((decks ?? []).map((d) => d.subject).filter(Boolean) as string[])].sort(), [decks]);
   const shown = (decks ?? []).filter((d) => {
+    if (scope === "mine" && subs.hasMine && d.subject && !subs.isMine(d.subject) && d.owner_id !== session.user.id) return false;
     const t = q.trim().toLowerCase();
     return !t || d.title.toLowerCase().includes(t) || (d.subject ?? "").toLowerCase().includes(t);
   });
 
-  async function start(deck: Deck, mode: "study" | "quiz") {
+  // arriving from "Make flashcards" on a note
+  useEffect(() => {
+    const d = takeDraft<AiCards>("flashcards");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (d) setEditing({ title: d.draft.title, subject: d.subject, draft: d.draft.cards });
+  }, []);
+
+  async function start(deck: Deck, mode: "study" | "quiz" | "practice") {
     const cards = await loadCards(deck.id);
-    setOpen({ deck, mode, cards });
+    const reviews = await loadReviews(cards.map((c) => c.id!));
+    const due = pickDue(cards, reviews);
+    setOpen({ deck, mode, cards, due, reviews });
   }
   async function remove(id: number) {
     await supabase.from("decks").delete().eq("id", id);
@@ -311,24 +417,32 @@ export default function FlashcardsPage() {
         <Empty title="No decks yet" text="Make the first deck. You can paste a whole list of terms at once." action={<button onClick={() => setEditing({})} className="btn btn-primary">Make a deck</button>} />
       ) : (
         <>
-          <div className="mt-6 sm:w-80"><SearchBox value={q} onChange={setQ} placeholder="Search decks" /></div>
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="sm:w-80"><SearchBox value={q} onChange={setQ} placeholder="Search decks" /></div>
+            <ScopeToggle scope={scope} onChange={setScope} hasMine={subs.hasMine} />
+          </div>
+          {shown.length === 0 && <p className="mt-8 text-center text-muted">No decks here yet. Try Everything, or make one.</p>}
           <section className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {shown.map((d) => {
               const a = members.get(d.owner_id);
               const n = d.cards[0]?.count ?? 0;
               const mine = d.owner_id === session.user.id;
+              const due = dueMap.get(d.id) ?? n;
               return (
                 <div key={d.id} className="card relative flex flex-col p-5">
                   <div className="absolute -top-1.5 left-5 right-5 h-3 rounded-t-xl border-[1.5px] border-b-0 border-line bg-softer" aria-hidden />
                   <SubjectTag subject={d.subject} />
                   <p className="mt-2 line-clamp-2 font-display text-lg font-bold">{d.title}</p>
-                  <p className="text-sm text-muted">{n} card{n === 1 ? "" : "s"}</p>
+                  <p className="text-sm text-muted">
+                    {n} card{n === 1 ? "" : "s"}
+                    {n > 0 && (due > 0 ? <span className="ml-2 rounded-full bg-peach px-2 py-0.5 text-xs font-bold text-ink">{due} to review</span> : <span className="ml-2 rounded-full bg-mint px-2 py-0.5 text-xs font-bold text-ink">All caught up</span>)}
+                  </p>
                   <div className="mt-3 flex items-center gap-2 text-xs text-muted">
                     <Avatar name={a?.display_name || "?"} url={a?.avatar_url} emoji={a?.avatar_emoji} accent={a?.accent} size={22} />
                     <span className="truncate font-semibold">{a?.display_name || "Friend"}</span>
                   </div>
                   <div className="mt-4 flex flex-wrap gap-2">
-                    <button onClick={() => start(d, "study")} disabled={!n} className="btn btn-primary flex-1 py-2 disabled:opacity-50"><Icon name="cards" size={16} /> Study</button>
+                    <button onClick={() => start(d, "study")} disabled={!n} className="btn btn-primary flex-1 py-2 disabled:opacity-50"><Icon name="cards" size={16} /> {due > 0 ? "Review" : "Practice"}</button>
                     <button onClick={() => start(d, "quiz")} disabled={n < 4} title={n < 4 ? "Needs at least 4 cards" : ""} className="btn btn-ghost flex-1 py-2 disabled:opacity-50"><Icon name="quiz" size={16} /> Quiz me</button>
                   </div>
                   {mine && (
@@ -355,10 +469,10 @@ export default function FlashcardsPage() {
       )}
 
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? "Edit deck" : "New deck"} wide>
-        {editing && <DeckEditor deck={editing} subjects={subjects} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
+        {editing && <DeckEditor deck={editing} subjects={subs.names} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
       </Modal>
-      <Modal open={!!open} onClose={() => setOpen(null)} title={open ? `${open.deck.title}${open.mode === "quiz" ? " · Quiz" : ""}` : ""}>
-        {open && (open.mode === "study" ? <Study cards={open.cards} /> : <QuickQuiz cards={open.cards} />)}
+      <Modal open={!!open} onClose={() => { setOpen(null); load(); }} title={open ? `${open.deck.title}${open.mode === "quiz" ? " · Quiz" : ""}` : ""}>
+        {open && (open.mode === "quiz" ? <QuickQuiz cards={open.cards} /> : <Study cards={open.cards} due={open.due} reviews={open.reviews} practice={open.mode === "practice"} />)}
       </Modal>
     </div>
   );

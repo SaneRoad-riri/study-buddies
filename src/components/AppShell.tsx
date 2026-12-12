@@ -10,7 +10,9 @@ import { Mascot } from "@/components/Mascot";
 import { ModeToggle } from "@/components/ThemePicker";
 import { useSession } from "@/lib/auth";
 import { type Buddy, TIMER_EVENT, readMyStatus } from "@/lib/presence";
+import { registerSW } from "@/lib/push";
 import { supabase } from "@/lib/supabase";
+import { useUnread } from "@/lib/unread";
 import { useTheme } from "@/lib/theme";
 
 export type Profile = {
@@ -22,9 +24,11 @@ export type Profile = {
   weekly_goal: number;
   member: boolean;
   is_admin: boolean;
+  notify: "all" | "mentions" | "off";
+  streak_reminder: boolean;
 };
 
-const PROFILE_COLS = "id, display_name, avatar_url, avatar_emoji, accent, weekly_goal, member, is_admin";
+const PROFILE_COLS = "id, display_name, avatar_url, avatar_emoji, accent, weekly_goal, member, is_admin, notify, streak_reminder";
 export const INVITE_KEY = "sb-invite";
 
 const NAV: { href: string; icon: IconName; label: string; mobile: string | null }[] = [
@@ -155,6 +159,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const saved = useRef<string | null>(null);
   const userId = session?.user.id;
   const [buddies, setBuddies] = useState<Buddy[]>([]);
+  const unread = useUnread(userId, !!profile?.member, path);
+
+  useEffect(() => {
+    // keeps notifications working for people who turned them on
+    registerSW()?.catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!loading && !session) router.replace("/" + window.location.search + window.location.hash);
@@ -264,6 +274,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <Icon name={n.icon} />
                 {n.label}
+                {n.href === "/chat" && unread > 0 && <Badge n={unread} className="ml-auto" />}
               </Link>
             ))}
           </nav>
@@ -288,13 +299,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <main className="flex-1 px-5 pb-28 pt-4 sm:px-10 md:pb-10">{children}</main>
         </div>
 
-        <MobileNav path={path} />
+        <MobileNav path={path} unread={unread} />
       </div>
     </Ctx.Provider>
   );
 }
 
-function MobileNav({ path }: { path: string }) {
+function Badge({ n, className = "" }: { n: number; className?: string }) {
+  return <span className={`grid h-5 min-w-5 place-items-center rounded-full bg-[#f05a5a] px-1.5 text-[11px] font-bold leading-none text-white ${className}`}>{n > 99 ? "99+" : n}</span>;
+}
+
+function MobileNav({ path, unread }: { path: string; unread: number }) {
   const [open, setOpen] = useState(false);
   const extra = NAV.filter((n) => !n.mobile);
   const inMore = extra.some((n) => n.href === path);
@@ -323,8 +338,9 @@ function MobileNav({ path }: { path: string }) {
       )}
       <nav className="fixed inset-x-3 bottom-3 z-40 flex justify-around rounded-full border-[1.5px] border-line bg-surface/95 p-1.5 shadow-lg backdrop-blur md:hidden">
         {NAV.filter((n) => n.mobile).map((n) => (
-          <Link key={n.label} href={n.href} onClick={() => setOpen(false)} className={`flex flex-1 flex-col items-center rounded-full py-1.5 text-[11px] font-bold ${path === n.href ? "bg-soft text-accent-ink" : "text-muted"}`}>
+          <Link key={n.label} href={n.href} onClick={() => setOpen(false)} className={`relative flex flex-1 flex-col items-center rounded-full py-1.5 text-[11px] font-bold ${path === n.href ? "bg-soft text-accent-ink" : "text-muted"}`}>
             <Icon name={n.icon} size={22} />
+            {n.href === "/chat" && unread > 0 && <Badge n={unread} className="absolute right-[18%] top-0" />}
             {n.mobile}
           </Link>
         ))}

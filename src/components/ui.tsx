@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 
@@ -103,4 +103,85 @@ export function timeAgo(iso: string) {
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   if (s < 86400 * 7) return `${Math.floor(s / 86400)}d ago`;
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+export function ScopeToggle({ scope, onChange, hasMine }: { scope: "mine" | "all"; onChange: (s: "mine" | "all") => void; hasMine: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="inline-flex rounded-full bg-softer p-1 text-sm font-bold">
+        {(["mine", "all"] as const).map((s) => (
+          <button
+            key={s}
+            onClick={() => onChange(s)}
+            className={`rounded-full px-3.5 py-1.5 transition ${scope === s ? "bg-surface text-accent-ink shadow-sm" : "text-muted hover:text-ink"}`}
+          >
+            {s === "mine" ? "My subjects" : "Everything"}
+          </button>
+        ))}
+      </div>
+      {scope === "mine" && !hasMine && (
+        <a href="/profile#subjects" className="text-xs font-bold text-accent-ink underline underline-offset-2">Pick your subjects</a>
+      )}
+    </div>
+  );
+}
+
+/** Paste text, pick how many, and let the AI draft something. */
+export function AiBox({
+  label,
+  countLabel,
+  defaultCount = 10,
+  maxCount = 30,
+  onGenerate,
+  onClose,
+}: {
+  label: string;
+  countLabel?: string;
+  defaultCount?: number;
+  maxCount?: number;
+  onGenerate: (text: string, count: number) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState("");
+  const [count, setCount] = useState(defaultCount);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function go() {
+    setBusy(true);
+    setError("");
+    try {
+      await onGenerate(text, count);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+    }
+    setBusy(false);
+  }
+  return (
+    <div className="space-y-3 rounded-2xl border-[1.5px] border-accent bg-softer p-4">
+      <div className="flex items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 font-bold text-accent-ink"><Icon name="sparkle" size={18} /> {label}</p>
+        <button type="button" onClick={onClose} className="text-muted hover:text-ink" aria-label="Close"><Icon name="close" size={16} /></button>
+      </div>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={6}
+        placeholder="Paste your lesson, reviewer or lecture notes here..."
+        className="input min-h-32 bg-surface"
+      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {countLabel ? (
+          <label className="flex items-center gap-2 text-sm font-bold text-muted">
+            {countLabel}
+            <input type="number" min={3} max={maxCount} value={count} onChange={(e) => setCount(Math.max(3, Math.min(maxCount, Number(e.target.value) || 3)))} className="input w-20 py-1.5 text-center" />
+          </label>
+        ) : <span />}
+        <button type="button" onClick={go} disabled={busy || text.trim().length < 40} className="btn btn-primary disabled:opacity-50">
+          {busy ? "Thinking..." : <><Icon name="sparkle" size={17} /> Generate</>}
+        </button>
+      </div>
+      <p className="text-xs text-muted">AI can make mistakes. Check the result before you save it.</p>
+      {error && <p className="rounded-xl bg-peach p-2.5 text-sm font-semibold">{error}</p>}
+    </div>
+  );
 }

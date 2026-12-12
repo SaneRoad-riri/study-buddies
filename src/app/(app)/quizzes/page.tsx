@@ -1,14 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon, RankBadge } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
-import { Empty, Field, Loading, Modal, PageHeader, SearchBox, SubjectTag } from "@/components/ui";
+import { AiBox, Empty, Field, Loading, Modal, PageHeader, ScopeToggle, SearchBox, SubjectTag } from "@/components/ui";
+import { type AiQuiz, aiGenerate, takeDraft } from "@/lib/ai";
 import { useMembers } from "@/lib/data";
+import { ensureSubject, useScope, useSubjects } from "@/lib/subjects";
 import { supabase } from "@/lib/supabase";
 
-type Quiz = { id: number; owner_id: string; title: string; subject: string | null; created_at: string; questions: { count: number }[] };
+type Quiz = { id: number; owner_id: string; title: string; subject: string | null; created_at: string; questions: { count: number }[]; draft?: Question[] };
 type Question = { prompt: string; choices: string[]; answer: number };
 type Attempt = { quiz_id: number; user_id: string; score: number; total: number };
 
@@ -22,7 +24,8 @@ function QuizEditor({ quiz, subjects, onDone, onClose }: { quiz: Partial<Quiz>; 
   const blank = (): Question => ({ prompt: "", choices: ["", "", "", ""], answer: 0 });
   const [title, setTitle] = useState(quiz.title ?? "");
   const [subject, setSubject] = useState(quiz.subject ?? "");
-  const [qs, setQs] = useState<Question[]>([blank()]);
+  const [qs, setQs] = useState<Question[]>(quiz.draft?.length ? quiz.draft : [blank()]);
+  const [ai, setAi] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -47,11 +50,11 @@ function QuizEditor({ quiz, subjects, onDone, onClose }: { quiz: Partial<Quiz>; 
     setError("");
     let id = quiz.id;
     if (id) {
-      const r = await supabase.from("quizzes").update({ title: title.trim(), subject: subject.trim() || null }).eq("id", id);
+      const r = await supabase.from("quizzes").update({ title: title.trim(), subject: await ensureSubject(subject) }).eq("id", id);
       if (r.error) return (setBusy(false), setError(r.error.message));
       await supabase.from("questions").delete().eq("quiz_id", id);
     } else {
-      const r = await supabase.from("quizzes").insert({ title: title.trim(), subject: subject.trim() || null }).select("id").single();
+      const r = await supabase.from("quizzes").insert({ title: title.trim(), subject: await ensureSubject(subject) }).select("id").single();
       if (r.error) return (setBusy(false), setError(r.error.message));
       id = r.data.id;
     }
@@ -69,6 +72,24 @@ function QuizEditor({ quiz, subjects, onDone, onClose }: { quiz: Partial<Quiz>; 
           <datalist id="quiz-subjects">{subjects.map((s) => <option key={s} value={s} />)}</datalist>
         </Field>
       </div>
+
+      {ai ? (
+        <AiBox
+          label="Make questions from your notes"
+          countLabel="How many questions"
+          defaultCount={8}
+          maxCount={20}
+          onClose={() => setAi(false)}
+          onGenerate={async (text, count) => {
+            const r = await aiGenerate("quiz", text, count);
+            setQs((all) => [...all.filter((q) => q.prompt.trim()), ...r.questions]);
+            if (!title.trim() && r.title) setTitle(r.title);
+            setAi(false);
+          }}
+        />
+      ) : (
+        <button type="button" onClick={() => setAi(true)} className="btn btn-ghost w-full py-2"><Icon name="sparkle" size={16} /> Make questions with AI</button>
+      )}
 
       {qs.map((q, i) => (
         <div key={i} className="rounded-2xl bg-surface-2 p-4">
@@ -239,11 +260,20 @@ export default function QuizzesPage() {
     load();
   }, [load]);
 
-  const subjects = useMemo(() => [...new Set((quizzes ?? []).map((d) => d.subject).filter(Boolean) as string[])].sort(), [quizzes]);
+  const subs = useSubjects();
+  const [scope, setScope] = useScope();
   const shown = (quizzes ?? []).filter((d) => {
+    if (scope === "mine" && subs.hasMine && d.subject && !subs.isMine(d.subject) && d.owner_id !== session.user.id) return false;
     const t = q.trim().toLowerCase();
     return !t || d.title.toLowerCase().includes(t) || (d.subject ?? "").toLowerCase().includes(t);
   });
+
+  // arriving from "Make a quiz" on a note
+  useEffect(() => {
+    const d = takeDraft<AiQuiz>("quiz");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (d) setEditing({ title: d.draft.title, subject: d.subject, draft: d.draft.questions });
+  }, []);
 
   async function take(quiz: Quiz) {
     const questions = await loadQuestions(quiz.id);
@@ -269,7 +299,11 @@ export default function QuizzesPage() {
         <Empty title="No quizzes yet" text="Make a quiz to test each other before the exam. Tip: flashcard decks also have a quick 'Quiz me' mode." action={<button onClick={() => setEditing({})} className="btn btn-primary">Make a quiz</button>} />
       ) : (
         <>
-          <div className="mt-6 sm:w-80"><SearchBox value={q} onChange={setQ} placeholder="Search quizzes" /></div>
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="sm:w-80"><SearchBox value={q} onChange={setQ} placeholder="Search quizzes" /></div>
+            <ScopeToggle scope={scope} onChange={setScope} hasMine={subs.hasMine} />
+          </div>
+          {shown.length === 0 && <p className="mt-8 text-center text-muted">No quizzes here yet. Try Everything, or make one.</p>}
           <section className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {shown.map((z) => {
               const a = members.get(z.owner_id);
@@ -314,7 +348,7 @@ export default function QuizzesPage() {
       )}
 
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? "Edit quiz" : "New quiz"} wide>
-        {editing && <QuizEditor quiz={editing} subjects={subjects} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
+        {editing && <QuizEditor quiz={editing} subjects={subs.names} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
       </Modal>
       <Modal open={!!taking} onClose={() => setTaking(null)} title={taking?.quiz.title ?? ""}>
         {taking && <TakeQuiz key={taking.key} quiz={taking.quiz} questions={taking.questions} onFinished={load} />}

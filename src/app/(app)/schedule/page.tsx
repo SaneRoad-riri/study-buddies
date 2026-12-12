@@ -3,8 +3,9 @@
 import { useMemo, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
-import { Empty, Field, Modal, PageHeader } from "@/components/ui";
+import { Empty, Field, Modal, PageHeader, ScopeToggle, SubjectTag } from "@/components/ui";
 import { type EventKind, KINDS, type StudyEvent, daysUntil, useEvents, useMembers, whenLabel } from "@/lib/data";
+import { ensureSubject, useScope, useSubjects } from "@/lib/subjects";
 import { supabase } from "@/lib/supabase";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -29,6 +30,8 @@ function EventEditor({ event, day, onClose }: { event: Partial<StudyEvent> | nul
   const [date, setDate] = useState(localDate(start ?? day ?? new Date()));
   const [time, setTime] = useState(start ? `${pad(start.getHours())}:${pad(start.getMinutes())}` : "19:00");
   const [note, setNote] = useState(event?.note ?? "");
+  const [subject, setSubject] = useState(event?.subject ?? "");
+  const subs = useSubjects();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -36,7 +39,7 @@ function EventEditor({ event, day, onClose }: { event: Partial<StudyEvent> | nul
     e.preventDefault();
     if (!title.trim()) return setError("Give it a name first.");
     setBusy(true);
-    const row = { title: title.trim().slice(0, 120), kind, starts_at: new Date(`${date}T${time || "00:00"}`).toISOString(), note: note.trim() || null };
+    const row = { title: title.trim().slice(0, 120), kind, starts_at: new Date(`${date}T${time || "00:00"}`).toISOString(), note: note.trim() || null, subject: await ensureSubject(subject) };
     const { error } = event?.id ? await supabase.from("events").update(row).eq("id", event.id) : await supabase.from("events").insert(row);
     setBusy(false);
     if (error) return setError(error.message);
@@ -47,6 +50,10 @@ function EventEditor({ event, day, onClose }: { event: Partial<StudyEvent> | nul
     <form onSubmit={save} className="space-y-4">
       <Field label="What">
         <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Biology midterm" maxLength={120} autoFocus />
+      </Field>
+      <Field label="Subject (optional)">
+        <input className="input" value={subject} onChange={(e) => setSubject(e.target.value)} list="event-subjects" maxLength={40} placeholder="Biology" />
+        <datalist id="event-subjects">{subs.names.map((n) => <option key={n} value={n} />)}</datalist>
       </Field>
       <Field label="Type">
         <div className="flex flex-wrap gap-2">
@@ -98,7 +105,7 @@ function EventRow({ ev, onOpen }: { ev: StudyEvent; onOpen: (e: StudyEvent) => v
       <div className="min-w-0 flex-1">
         <p className="truncate font-bold">{ev.title}</p>
         <p className="truncate text-sm text-muted">
-          {KINDS[ev.kind].label} · {timeOf(ev.starts_at)}
+          {ev.subject ? `${ev.subject} · ` : ""}{KINDS[ev.kind].label} · {timeOf(ev.starts_at)}
           {who && ` · by ${who.display_name?.split(" ")[0] ?? "a friend"}`}
         </p>
       </div>
@@ -137,8 +144,13 @@ export default function Schedule() {
     return d;
   }, []);
 
-  const month = useEvents(gridStart, gridEnd);
-  const upcoming = useEvents(today, null);
+  const subs = useSubjects();
+  const [scope, setScope] = useScope();
+  const rawMonth = useEvents(gridStart, gridEnd);
+  const rawUpcoming = useEvents(today, null);
+  const inScope = (e: StudyEvent) => scope === "all" || !subs.hasMine || !e.subject || subs.isMine(e.subject) || e.owner_id === session.user.id;
+  const month = { ...rawMonth, rows: rawMonth.rows.filter(inScope) };
+  const upcoming = { ...rawUpcoming, rows: rawUpcoming.rows.filter(inScope) };
 
   const days = Array.from({ length: 42 }, (_, i) => {
     const d = new Date(gridStart);
@@ -167,6 +179,8 @@ export default function Schedule() {
           </button>
         }
       />
+
+      <ScopeToggle scope={scope} onChange={setScope} hasMine={subs.hasMine} />
 
       {exams.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-3">
@@ -280,6 +294,7 @@ export default function Schedule() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <span className={`rounded-full px-3 py-1 text-sm font-bold ${KINDS[viewing.kind].bg}`}>{KINDS[viewing.kind].label}</span>
+              <SubjectTag subject={viewing.subject} />
               <span className="text-sm font-semibold text-muted">
                 {new Date(viewing.starts_at).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })} at {timeOf(viewing.starts_at)}
               </span>

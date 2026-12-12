@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useMe } from "@/components/AppShell";
 import { CritterFace, isCritter } from "@/components/Critters";
+import { FocusWall } from "@/components/FocusWall";
 import { Icon } from "@/components/Icon";
 import { useLeaderboard } from "@/lib/data";
 import type { Status } from "@/lib/presence";
@@ -163,6 +164,8 @@ export default function CallPage() {
           It&apos;s just you for now. Invite your friends from your profile page and they&apos;ll show up here.
         </p>
       )}
+
+      <div className="mt-6"><FocusWall compact /></div>
     </div>
   );
 }

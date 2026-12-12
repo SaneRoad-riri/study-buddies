@@ -1,10 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
-import { Empty, Field, Loading, Modal, PageHeader, SearchBox, SubjectTag, timeAgo } from "@/components/ui";
+import { AiBox, Empty, Field, Loading, Modal, PageHeader, ScopeToggle, SearchBox, SubjectTag, timeAgo } from "@/components/ui";
+import { aiGenerate, saveDraft } from "@/lib/ai";
 import { useMembers } from "@/lib/data";
+import { ensureSubject, useScope, useSubjects } from "@/lib/subjects";
 import { supabase } from "@/lib/supabase";
 
 type Note = {
@@ -49,6 +52,7 @@ function Editor({ note, subjects, onSaved, onClose }: { note: Partial<Note> | nu
   const [body, setBody] = useState(note?.body ?? "");
   const [file, setFile] = useState<File | null>(null);
   const [removeFile, setRemoveFile] = useState(false);
+  const [ai, setAi] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -71,7 +75,7 @@ function Editor({ note, subjects, onSaved, onClose }: { note: Partial<Note> | nu
       file_name = file.name;
     }
     const old = note?.file_path;
-    const row = { title: title.trim(), subject: subject.trim() || null, body, file_path, file_name };
+    const row = { title: title.trim(), subject: await ensureSubject(subject), body, file_path, file_name };
     const res = note?.id
       ? await supabase.from("notes").update({ ...row, updated_at: new Date().toISOString() }).eq("id", note.id)
       : await supabase.from("notes").insert(row);
@@ -92,6 +96,20 @@ function Editor({ note, subjects, onSaved, onClose }: { note: Partial<Note> | nu
         <input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={60} list="note-subjects" className="input" placeholder="Biology" />
         <datalist id="note-subjects">{subjects.map((s) => <option key={s} value={s} />)}</datalist>
       </Field>
+      {ai ? (
+        <AiBox
+          label="Turn messy text into clean notes"
+          onClose={() => setAi(false)}
+          onGenerate={async (text) => {
+            const r = await aiGenerate("notes", text);
+            setBody((b) => (b.trim() ? b.trimEnd() + "\n\n" : "") + r.body);
+            if (!title.trim() && r.title) setTitle(r.title);
+            setAi(false);
+          }}
+        />
+      ) : (
+        <button type="button" onClick={() => setAi(true)} className="btn btn-ghost w-full py-2"><Icon name="sparkle" size={16} /> Write notes with AI</button>
+      )}
       <Field label="Note">
         <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={50000} rows={10} className="input min-h-48 resize-y leading-relaxed" placeholder="Write your notes here. Links will be clickable." />
       </Field>
@@ -120,6 +138,37 @@ function Editor({ note, subjects, onSaved, onClose }: { note: Partial<Note> | nu
   );
 }
 
+/** AI shortcuts under a note: turn it into flashcards or a quiz. */
+function StudyFromNote({ note }: { note: Note }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<"" | "flashcards" | "quiz">("");
+  const [error, setError] = useState("");
+  async function make(kind: "flashcards" | "quiz") {
+    setBusy(kind);
+    setError("");
+    try {
+      const text = `${note.title}\n\n${note.body}`;
+      const r = kind === "flashcards" ? await aiGenerate("flashcards", text, 12) : await aiGenerate("quiz", text, 8);
+      saveDraft(kind, { ...r, title: r.title || note.title }, note.subject);
+      router.push(kind === "flashcards" ? "/flashcards" : "/quizzes");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+      setBusy("");
+    }
+  }
+  return (
+    <div className="mt-6 rounded-2xl bg-softer p-4">
+      <p className="flex items-center gap-1.5 text-sm font-bold text-accent-ink"><Icon name="sparkle" size={16} /> Study this note with AI</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button onClick={() => make("flashcards")} disabled={!!busy} className="btn btn-ghost bg-surface py-2 disabled:opacity-50"><Icon name="cards" size={16} /> {busy === "flashcards" ? "Making cards..." : "Make flashcards"}</button>
+        <button onClick={() => make("quiz")} disabled={!!busy} className="btn btn-ghost bg-surface py-2 disabled:opacity-50"><Icon name="quiz" size={16} /> {busy === "quiz" ? "Writing quiz..." : "Make a quiz"}</button>
+      </div>
+      <p className="mt-2 text-xs text-muted">You can edit everything before saving.</p>
+      {error && <p className="mt-2 rounded-xl bg-peach p-2.5 text-sm font-semibold">{error}</p>}
+    </div>
+  );
+}
+
 export default function NotesPage() {
   const { session } = useMe();
   const members = useMembers();
@@ -139,8 +188,12 @@ export default function NotesPage() {
     load();
   }, [load]);
 
-  const subjects = useMemo(() => [...new Set((notes ?? []).map((n) => n.subject).filter(Boolean) as string[])].sort(), [notes]);
+  const subs = useSubjects();
+  const [scope, setScope] = useScope();
+  const inScope = (n: Note) => scope === "all" || !subs.hasMine || !n.subject || subs.isMine(n.subject) || n.author_id === session.user.id;
+  const subjects = useMemo(() => [...new Set((notes ?? []).filter(inScope).map((n) => n.subject).filter(Boolean) as string[])].sort(), [notes, scope, subs]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = (notes ?? []).filter((n) => {
+    if (!inScope(n)) return false;
     if (subject && n.subject !== subject) return false;
     const t = q.trim().toLowerCase();
     return !t || n.title.toLowerCase().includes(t) || n.body.toLowerCase().includes(t) || (n.subject ?? "").toLowerCase().includes(t);
@@ -172,6 +225,7 @@ export default function NotesPage() {
         <>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="sm:w-80"><SearchBox value={q} onChange={setQ} placeholder="Search notes" /></div>
+            <ScopeToggle scope={scope} onChange={(s) => { setScope(s); setSubject(null); }} hasMine={subs.hasMine} />
             <div className="flex flex-wrap gap-1.5">
               <button onClick={() => setSubject(null)} className={`rounded-full px-3 py-1 text-sm font-bold ${subject === null ? "bg-accent text-white" : "bg-softer text-accent-ink"}`}>All</button>
               {subjects.map((s) => (
@@ -219,6 +273,7 @@ export default function NotesPage() {
               </button>
             )}
             {viewing.body && <div className="mt-5 whitespace-pre-wrap break-words leading-relaxed"><Linkified text={viewing.body} /></div>}
+            {viewing.body.trim().length >= 40 && <StudyFromNote note={viewing} />}
             {viewing.author_id === session.user.id && (
               <div className="mt-8 flex flex-wrap justify-end gap-2 border-t-[1.5px] border-line pt-4">
                 {confirmDel ? (
@@ -240,7 +295,7 @@ export default function NotesPage() {
       </Modal>
 
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? "Edit note" : "New note"} wide>
-        {editing && <Editor note={editing} subjects={subjects} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
+        {editing && <Editor note={editing} subjects={subs.names} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
       </Modal>
     </div>
   );

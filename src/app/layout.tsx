@@ -9,6 +9,7 @@ const body = Nunito({ variable: "--font-body", subsets: ["latin"] });
 export const metadata: Metadata = {
   title: "Study Buddies",
   description: "Study together: notes, flashcards, quizzes, timers and a friendly leaderboard.",
+  appleWebApp: { capable: true, title: "Study Buddies", statusBarStyle: "default" },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
