@@ -168,6 +168,9 @@ function EditSubject({ subject, onClose }: { subject: Subject; onClose: () => vo
   );
 }
 
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? "AM" : "PM"}`;
+
 const NOTIFY: { v: "all" | "mentions" | "off"; label: string; text: string }[] = [
   { v: "all", label: "Every message", text: "Get a ping for every chat message." },
   { v: "mentions", label: "Only @mentions", text: "Only when someone writes @yourname or @everyone." },
@@ -184,7 +187,7 @@ export function Notifications() {
     pushState().then(setState);
   }, []);
 
-  async function setPref(patch: Partial<{ notify: string; streak_reminder: boolean }>) {
+  async function setPref(patch: Partial<{ notify: string; streak_reminder: boolean; reminder_hour: number; quiet_start: number | null; quiet_end: number | null }>) {
     await supabase.from("profiles").update(patch).eq("id", profile.id);
     reloadProfile();
   }
@@ -242,18 +245,51 @@ export function Notifications() {
         ))}
       </div>
 
-      <label className="mt-5 flex cursor-pointer items-center justify-between gap-4 rounded-2xl border-[1.5px] border-line p-3">
-        <span>
-          <span className="block font-bold">Streak reminder</span>
-          <span className="text-xs text-muted">At 8 PM, if you studied yesterday but not yet today.</span>
-        </span>
-        <input
-          type="checkbox"
-          checked={profile.streak_reminder}
-          onChange={(e) => setPref({ streak_reminder: e.target.checked })}
-          className="size-5 accent-[var(--accent)]"
-        />
-      </label>
+      <div className="mt-5 rounded-2xl border-[1.5px] border-line p-3">
+        <label className="flex cursor-pointer items-center justify-between gap-4">
+          <span>
+            <span className="block font-bold">Streak reminder</span>
+            <span className="text-xs text-muted">If you studied yesterday but not yet today.</span>
+          </span>
+          <input type="checkbox" checked={profile.streak_reminder} onChange={(e) => setPref({ streak_reminder: e.target.checked })} className="size-5 accent-[var(--accent)]" />
+        </label>
+        {profile.streak_reminder && (
+          <label className="mt-3 flex items-center gap-2 text-sm font-semibold text-muted">
+            Remind me at
+            <select value={profile.reminder_hour} onChange={(e) => setPref({ reminder_hour: Number(e.target.value) })} className="input w-auto py-1.5">
+              {HOURS.filter((h) => h >= 6).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+
+      <div className="mt-3 rounded-2xl border-[1.5px] border-line p-3">
+        <label className="flex cursor-pointer items-center justify-between gap-4">
+          <span>
+            <span className="block font-bold">Quiet hours</span>
+            <span className="text-xs text-muted">No chat pings during these hours, like while you sleep.</span>
+          </span>
+          <input
+            type="checkbox"
+            checked={profile.quiet_start != null}
+            onChange={(e) => setPref(e.target.checked ? { quiet_start: 23, quiet_end: 7 } : { quiet_start: null, quiet_end: null })}
+            className="size-5 accent-[var(--accent)]"
+          />
+        </label>
+        {profile.quiet_start != null && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm font-semibold text-muted">
+            From
+            <select value={profile.quiet_start} onChange={(e) => setPref({ quiet_start: Number(e.target.value) })} className="input w-auto py-1.5">
+              {HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+            </select>
+            to
+            <select value={profile.quiet_end ?? 7} onChange={(e) => setPref({ quiet_end: Number(e.target.value) })} className="input w-auto py-1.5">
+              {HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+            </select>
+          </div>
+        )}
+      </div>
+      <p className="mt-2 text-xs text-muted">Times are Philippine time.</p>
     </section>
   );
 }

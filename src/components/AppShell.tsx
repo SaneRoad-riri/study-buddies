@@ -26,9 +26,12 @@ export type Profile = {
   is_admin: boolean;
   notify: "all" | "mentions" | "off";
   streak_reminder: boolean;
+  reminder_hour: number;
+  quiet_start: number | null;
+  quiet_end: number | null;
 };
 
-const PROFILE_COLS = "id, display_name, avatar_url, avatar_emoji, accent, weekly_goal, member, is_admin, notify, streak_reminder";
+const PROFILE_COLS = "id, display_name, avatar_url, avatar_emoji, accent, weekly_goal, member, is_admin, notify, streak_reminder, reminder_hour, quiet_start, quiet_end";
 export const INVITE_KEY = "sb-invite";
 
 const NAV: { href: string; icon: IconName; label: string; mobile: string | null }[] = [

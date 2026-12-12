@@ -32,7 +32,14 @@ export async function pushState(): Promise<PushState> {
   return sub && Notification.permission === "granted" ? "on" : "off";
 }
 
+const withTimeout = <T,>(p: Promise<T>, ms: number, msg: string) =>
+  Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+
 export async function enablePush(): Promise<PushState> {
+  return withTimeout(enablePushInner(), 20000, "Turning on notifications took too long. If you use Brave, open brave://settings/privacy and turn on \"Use Google services for push messaging\", then try again.");
+}
+
+async function enablePushInner(): Promise<PushState> {
   const perm = await Notification.requestPermission();
   if (perm !== "granted") return perm === "denied" ? "denied" : "off";
   const reg = (await registerSW())!;
