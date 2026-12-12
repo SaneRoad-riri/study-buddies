@@ -3,9 +3,9 @@
 import { useMemo, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
-import { Empty, Field, Modal, PageHeader, ScopeToggle, SubjectTag } from "@/components/ui";
+import { Empty, Field, Modal, PageHeader, ScopeToggle, SubjectPicker, SubjectTag } from "@/components/ui";
 import { type EventKind, KINDS, type StudyEvent, daysUntil, useEvents, useMembers, whenLabel } from "@/lib/data";
-import { ensureSubject, useScope, useSubjects } from "@/lib/subjects";
+import { SUBJECT_COLORS, ensureSubject, useScope, useSubjects } from "@/lib/subjects";
 import { supabase } from "@/lib/supabase";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -23,6 +23,13 @@ function timeOf(iso: string) {
   return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
+/** Event color: its own, else its subject's, else null (falls back to the type's pastel). */
+function useEventColor() {
+  const { colorOf } = useSubjects();
+  return (e: Pick<StudyEvent, "color" | "subject">) => e.color || colorOf(e.subject);
+}
+const tint = (c: string, pct = 22) => ({ background: `color-mix(in oklab, ${c} ${pct}%, var(--surface))` });
+
 function EventEditor({ event, day, onClose }: { event: Partial<StudyEvent> | null; day: Date | null; onClose: () => void }) {
   const start = event?.starts_at ? new Date(event.starts_at) : null;
   const [title, setTitle] = useState(event?.title ?? "");
@@ -31,7 +38,9 @@ function EventEditor({ event, day, onClose }: { event: Partial<StudyEvent> | nul
   const [time, setTime] = useState(start ? `${pad(start.getHours())}:${pad(start.getMinutes())}` : "19:00");
   const [note, setNote] = useState(event?.note ?? "");
   const [subject, setSubject] = useState(event?.subject ?? "");
-  const subs = useSubjects();
+  const [color, setColor] = useState<string | null>(event?.color ?? null);
+  const { colorOf } = useSubjects();
+  const subjectColor = colorOf(subject);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -39,7 +48,7 @@ function EventEditor({ event, day, onClose }: { event: Partial<StudyEvent> | nul
     e.preventDefault();
     if (!title.trim()) return setError("Give it a name first.");
     setBusy(true);
-    const row = { title: title.trim().slice(0, 120), kind, starts_at: new Date(`${date}T${time || "00:00"}`).toISOString(), note: note.trim() || null, subject: await ensureSubject(subject) };
+    const row = { title: title.trim().slice(0, 120), kind, starts_at: new Date(`${date}T${time || "00:00"}`).toISOString(), note: note.trim() || null, subject: await ensureSubject(subject), color };
     const { error } = event?.id ? await supabase.from("events").update(row).eq("id", event.id) : await supabase.from("events").insert(row);
     setBusy(false);
     if (error) return setError(error.message);
@@ -52,8 +61,29 @@ function EventEditor({ event, day, onClose }: { event: Partial<StudyEvent> | nul
         <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Biology midterm" maxLength={120} autoFocus />
       </Field>
       <Field label="Subject (optional)">
-        <input className="input" value={subject} onChange={(e) => setSubject(e.target.value)} list="event-subjects" maxLength={40} placeholder="Biology" />
-        <datalist id="event-subjects">{subs.names.map((n) => <option key={n} value={n} />)}</datalist>
+        <SubjectPicker value={subject} onChange={setSubject} placeholder="None" />
+      </Field>
+      <Field label="Color">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setColor(null)}
+            className={`flex items-center gap-1.5 rounded-full border-[1.5px] px-3 py-1 text-xs font-bold ${color === null ? "border-accent bg-soft text-accent-ink" : "border-line text-muted"}`}
+          >
+            <span className="size-3 rounded-full" style={{ background: subjectColor ?? KINDS[kind].dot }} />
+            {subjectColor ? "Subject color" : "Default"}
+          </button>
+          {SUBJECT_COLORS.map((c) => (
+            <button
+              type="button"
+              key={c}
+              onClick={() => setColor(c)}
+              aria-label={`Color ${c}`}
+              className={`size-7 rounded-full transition ${color === c ? "ring-2 ring-offset-2 ring-[var(--ink)]" : "hover:scale-110"}`}
+              style={{ background: c }}
+            />
+          ))}
+        </div>
       </Field>
       <Field label="Type">
         <div className="flex flex-wrap gap-2">
@@ -92,11 +122,12 @@ function EventEditor({ event, day, onClose }: { event: Partial<StudyEvent> | nul
 
 function EventRow({ ev, onOpen }: { ev: StudyEvent; onOpen: (e: StudyEvent) => void }) {
   const members = useMembers();
+  const c = useEventColor()(ev);
   const who = members.get(ev.owner_id);
   const d = daysUntil(ev.starts_at);
   return (
     <button onClick={() => onOpen(ev)} className="flex w-full items-center gap-3 rounded-2xl p-2.5 text-left transition hover:bg-softer">
-      <div className={`grid size-12 shrink-0 place-items-center rounded-2xl ${KINDS[ev.kind].bg}`}>
+      <div className={`grid size-12 shrink-0 place-items-center rounded-2xl ${c ? "" : KINDS[ev.kind].bg}`} style={c ? tint(c, 28) : undefined}>
         <div className="text-center leading-none">
           <div className="text-[10px] font-bold uppercase text-muted">{new Date(ev.starts_at).toLocaleDateString(undefined, { month: "short" })}</div>
           <div className="font-display text-lg font-bold">{new Date(ev.starts_at).getDate()}</div>
@@ -145,6 +176,7 @@ export default function Schedule() {
   }, []);
 
   const subs = useSubjects();
+  const evColor = useEventColor();
   const [scope, setScope] = useScope();
   const rawMonth = useEvents(gridStart, gridEnd);
   const rawUpcoming = useEvents(today, null);
@@ -240,12 +272,18 @@ export default function Schedule() {
                   <span className={`grid size-6 place-items-center self-start rounded-full text-xs font-bold ${isToday ? "bg-accent text-white" : ""}`}>{d.getDate()}</span>
                   <span className="mt-0.5 hidden space-y-0.5 sm:block">
                     {evs.slice(0, 2).map((e) => (
-                      <span key={e.id} className={`block truncate rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${KINDS[e.kind].bg}`}>{e.title}</span>
+                      <span
+                        key={e.id}
+                        className={`block truncate rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${evColor(e) ? "" : KINDS[e.kind].bg}`}
+                        style={evColor(e) ? { ...tint(evColor(e)!, 26), boxShadow: `inset 3px 0 0 ${evColor(e)}` } : undefined}
+                      >
+                        {e.title}
+                      </span>
                     ))}
                     {evs.length > 2 && <span className="block px-1 text-[11px] font-bold text-muted">+{evs.length - 2} more</span>}
                   </span>
                   <span className="mt-1 flex flex-wrap justify-center gap-0.5 sm:hidden">
-                    {evs.slice(0, 3).map((e) => <span key={e.id} className="size-1.5 rounded-full" style={{ background: KINDS[e.kind].dot }} />)}
+                    {evs.slice(0, 3).map((e) => <span key={e.id} className="size-1.5 rounded-full" style={{ background: evColor(e) ?? KINDS[e.kind].dot }} />)}
                   </span>
                 </button>
               );

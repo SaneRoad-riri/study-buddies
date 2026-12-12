@@ -83,7 +83,7 @@ export function useMembers() {
 }
 
 export type EventKind = "exam" | "study" | "deadline" | "other";
-export type StudyEvent = { id: number; owner_id: string; title: string; kind: EventKind; starts_at: string; note: string | null; subject: string | null; created_at: string };
+export type StudyEvent = { id: number; owner_id: string; title: string; kind: EventKind; starts_at: string; note: string | null; subject: string | null; color: string | null; created_at: string };
 
 export const KINDS: Record<EventKind, { label: string; bg: string; dot: string }> = {
   exam: { label: "Exam", bg: "bg-peach", dot: "#f08a7e" },

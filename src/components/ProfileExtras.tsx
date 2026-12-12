@@ -4,14 +4,17 @@ import { useEffect, useState } from "react";
 import { useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { type PushState, disablePush, enablePush, pushState } from "@/lib/push";
-import { deleteSubject, ensureSubject, toggleMySubject, useSubjects } from "@/lib/subjects";
+import { SUBJECT_COLORS, type Subject, deleteSubject, ensureSubject, mergeSubject, renameSubject, setSubjectColor, toggleMySubject, useSubjects } from "@/lib/subjects";
+import { Modal } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
 
 export function MySubjects() {
-  const { session, profile } = useMe();
+  const { profile } = useMe();
   const subs = useSubjects();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<Subject | null>(null);
+  const alike = name.trim() && !subs.find(name) ? subs.similar(name) : [];
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
@@ -31,38 +34,137 @@ export function MySubjects() {
       <div className="flex flex-wrap gap-2">
         {subs.all.map((s) => {
           const on = subs.mine.has(s.id);
-          const canDelete = s.created_by === session.user.id || profile.is_admin;
+          const c = subs.colorOf(s.name)!;
           return (
-            <span key={s.id} className="group inline-flex items-center">
+            <span key={s.id} className="inline-flex items-center rounded-full border-[1.5px] transition" style={{ borderColor: on ? c : "var(--line)", background: on ? c : "transparent" }}>
               <button
                 onClick={() => toggleMySubject(s.id, !on)}
                 aria-pressed={on}
-                className={`inline-flex items-center gap-1.5 rounded-full border-[1.5px] px-3.5 py-1.5 text-sm font-bold transition ${
-                  on ? "border-accent bg-accent text-white" : "border-line text-muted hover:border-accent hover:text-ink"
-                }`}
+                className={`inline-flex items-center gap-1.5 py-1.5 pl-3.5 pr-2 text-sm font-bold ${on ? "text-white" : "text-muted hover:text-ink"}`}
               >
-                {on && <Icon name="check" size={14} />}
+                {on ? <Icon name="check" size={14} /> : <span className="size-2.5 rounded-full" style={{ background: c }} />}
                 {s.name}
               </button>
-              {canDelete && (
-                <button
-                  onClick={() => confirm(`Remove "${s.name}" from the subject list for everyone? Notes and decks keep their label.`) && deleteSubject(s.id)}
-                  className="ml-0.5 hidden rounded-full p-1 text-muted hover:text-red-500 group-hover:block"
-                  aria-label={`Remove ${s.name}`}
-                >
-                  <Icon name="close" size={13} />
-                </button>
-              )}
+              <button
+                onClick={() => setEditing(s)}
+                className={`mr-1 grid size-6 place-items-center rounded-full ${on ? "text-white/80 hover:bg-white/20" : "text-muted hover:bg-softer"}`}
+                aria-label={`Edit ${s.name}`}
+              >
+                <Icon name="palette" size={14} />
+              </button>
             </span>
           );
         })}
         {subs.ready && subs.all.length === 0 && <p className="text-sm text-muted">No subjects yet. Add the first one below.</p>}
       </div>
+      <p className="mt-2 text-xs text-muted">Tap a subject to tick it. Tap the palette to change its color{profile.is_admin ? ", rename it or merge duplicates" : " or rename one you added"}.</p>
       <form onSubmit={add} className="mt-4 flex gap-2">
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Add a subject, like BIO 101" className="input flex-1" />
         <button disabled={busy || !name.trim()} className="btn btn-primary shrink-0 disabled:opacity-50"><Icon name="plus" size={17} /> Add</button>
       </form>
+      {alike.length > 0 && (
+        <p className="mt-2 rounded-xl bg-butter p-2.5 text-sm">
+          Did you mean{" "}
+          {alike.map((x, i) => (
+            <span key={x.id}>
+              {i > 0 && " or "}
+              <button type="button" onClick={() => { if (!subs.mine.has(x.id)) toggleMySubject(x.id, true); setName(""); }} className="font-bold underline">{x.name}</button>
+            </span>
+          ))}
+          ? Tap it to tick it instead of adding a new one.
+        </p>
+      )}
+      <Modal open={!!editing} onClose={() => setEditing(null)} title={editing ? `Edit ${editing.name}` : ""}>
+        {editing && <EditSubject subject={editing} onClose={() => setEditing(null)} />}
+      </Modal>
     </section>
+  );
+}
+
+function EditSubject({ subject, onClose }: { subject: Subject; onClose: () => void }) {
+  const { session, profile } = useMe();
+  const subs = useSubjects();
+  const canEdit = subject.created_by === session.user.id || profile.is_admin;
+  const [name, setName] = useState(subject.name);
+  const [into, setInto] = useState<number | "">("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const current = subs.all.find((x) => x.id === subject.id) ?? subject;
+  const color = subs.colorOf(current.name);
+
+  async function run(f: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try {
+      await f();
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+    }
+    setBusy(false);
+  }
+
+  if (!canEdit)
+    return <p className="text-sm text-muted">Only the person who added this subject, or the admin, can change it.</p>;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <p className="text-xs font-bold tracking-widest text-muted">COLOR</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {SUBJECT_COLORS.map((c) => (
+            <button
+              key={c}
+              onClick={() => setSubjectColor(subject.id, c).catch((e) => setError(e.message))}
+              aria-label={`Color ${c}`}
+              className={`size-9 rounded-full transition ${color === c ? "ring-2 ring-offset-2 ring-[var(--ink)]" : "hover:scale-110"}`}
+              style={{ background: c }}
+            />
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-muted">Used on the calendar and on subject tags, for everyone.</p>
+      </div>
+
+      <form onSubmit={(e) => { e.preventDefault(); run(() => renameSubject(subject.id, name)); }}>
+        <p className="text-xs font-bold tracking-widest text-muted">RENAME</p>
+        <div className="mt-2 flex gap-2">
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} className="input flex-1" />
+          <button disabled={busy || !name.trim() || name.trim() === current.name} className="btn btn-primary shrink-0 disabled:opacity-50">Rename</button>
+        </div>
+        <p className="mt-2 text-xs text-muted">Every note, deck, quiz and event with this subject gets the new name.</p>
+      </form>
+
+      {profile.is_admin && (
+        <div>
+          <p className="text-xs font-bold tracking-widest text-muted">MERGE A DUPLICATE</p>
+          <div className="mt-2 flex gap-2">
+            <select value={into} onChange={(e) => setInto(e.target.value ? Number(e.target.value) : "")} className="input flex-1">
+              <option value="">Merge &quot;{current.name}&quot; into...</option>
+              {subs.all.filter((x) => x.id !== subject.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+            <button
+              disabled={busy || into === ""}
+              onClick={() => confirm(`Move everything from "${current.name}" into "${subs.all.find((x) => x.id === into)?.name}" and remove "${current.name}"?`) && run(() => mergeSubject(subject.id, into as number))}
+              className="btn btn-primary shrink-0 disabled:opacity-50"
+            >
+              Merge
+            </button>
+          </div>
+          <p className="mt-2 text-xs text-muted">Use this when the same class got added twice, like &quot;Bio&quot; and &quot;Biology&quot;.</p>
+        </div>
+      )}
+
+      {error && <p className="rounded-xl bg-peach p-2.5 text-sm font-semibold">{error}</p>}
+      <div className="flex justify-between border-t-[1.5px] border-line pt-4">
+        <button
+          onClick={() => confirm(`Remove "${current.name}" from the list for everyone? Notes and decks keep their label.`) && run(() => deleteSubject(subject.id))}
+          className="btn btn-ghost text-red-500"
+        >
+          <Icon name="trash" size={16} /> Remove subject
+        </button>
+        <button onClick={onClose} className="btn btn-ghost">Done</button>
+      </div>
+    </div>
   );
 }
 

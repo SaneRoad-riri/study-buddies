@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
-import { AiBox, Empty, Field, Loading, Modal, PageHeader, ScopeToggle, SearchBox, SubjectTag } from "@/components/ui";
+import { AiBox, SubjectPicker, Empty, Field, Loading, Modal, PageHeader, ScopeToggle, SearchBox, SubjectTag } from "@/components/ui";
 import { type AiCards, aiGenerate, takeDraft } from "@/lib/ai";
 import { useMembers } from "@/lib/data";
 import { ensureSubject, useScope, useSubjects } from "@/lib/subjects";
@@ -28,7 +28,7 @@ async function loadCards(deckId: number) {
 }
 
 /* ---------- editor ---------- */
-function DeckEditor({ deck, subjects, onDone, onClose }: { deck: Partial<Deck>; subjects: string[]; onDone: () => void; onClose: () => void }) {
+function DeckEditor({ deck, onDone, onClose }: { deck: Partial<Deck>; onDone: () => void; onClose: () => void }) {
   const [title, setTitle] = useState(deck.title ?? "");
   const [subject, setSubject] = useState(deck.subject ?? "");
   const [cards, setCards] = useState<Card[]>(deck.draft?.length ? deck.draft : [{ front: "", back: "" }, { front: "", back: "" }]);
@@ -88,8 +88,7 @@ function DeckEditor({ deck, subjects, onDone, onClose }: { deck: Partial<Deck>; 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Deck name"><input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={120} className="input" placeholder="Bio: cell parts" autoFocus /></Field>
         <Field label="Subject">
-          <input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={60} list="deck-subjects" className="input" placeholder="Biology" />
-          <datalist id="deck-subjects">{subjects.map((s) => <option key={s} value={s} />)}</datalist>
+          <SubjectPicker value={subject} onChange={setSubject} />
         </Field>
       </div>
 
@@ -469,7 +468,7 @@ export default function FlashcardsPage() {
       )}
 
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? "Edit deck" : "New deck"} wide>
-        {editing && <DeckEditor deck={editing} subjects={subs.names} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
+        {editing && <DeckEditor deck={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
       </Modal>
       <Modal open={!!open} onClose={() => { setOpen(null); load(); }} title={open ? `${open.deck.title}${open.mode === "quiz" ? " · Quiz" : ""}` : ""}>
         {open && (open.mode === "quiz" ? <QuickQuiz cards={open.cards} /> : <Study cards={open.cards} due={open.due} reviews={open.reviews} practice={open.mode === "practice"} />)}

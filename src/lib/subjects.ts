@@ -3,7 +3,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { supabase } from "./supabase";
 
-export type Subject = { id: number; name: string; created_by: string };
+export type Subject = { id: number; name: string; created_by: string; color: string | null };
+
+export const SUBJECT_COLORS = ["#7c6bd6", "#f08a5d", "#3fb68b", "#4a9be8", "#e8608a", "#e0a420", "#14b8a6", "#a16207", "#64748b"];
 type State = { all: Subject[]; mine: Set<number>; ready: boolean };
 
 // One shared store for the whole app, so every page sees the same subject list.
@@ -19,7 +21,7 @@ async function load() {
   const { data: u } = await supabase.auth.getSession();
   const uid = u.session?.user.id;
   const [subs, mine] = await Promise.all([
-    supabase.from("subjects").select("id, name, created_by").order("name"),
+    supabase.from("subjects").select("id, name, created_by, color").order("name"),
     uid ? supabase.from("profile_subjects").select("subject_id").eq("user_id", uid) : Promise.resolve({ data: [] as { subject_id: number }[] }),
   ]);
   emit({
@@ -53,6 +55,15 @@ export function useSubjects() {
     /** true if this subject is one of mine (case-insensitive) */
     isMine: (name: string | null) => !!name && mineNames.has(name.trim().toLowerCase()),
     hasMine: mineNames.size > 0,
+    /** the subject's color (its own, or a steady default) */
+    colorOf: (name: string | null) => {
+      if (!name) return null;
+      const x = s.all.find((a) => a.name.toLowerCase() === name.trim().toLowerCase());
+      if (!x) return null;
+      return x.color || SUBJECT_COLORS[x.id % SUBJECT_COLORS.length];
+    },
+    find: (name: string) => s.all.find((a) => a.name.toLowerCase() === name.trim().toLowerCase()) ?? null,
+    similar: (name: string) => similarSubjects(name, s.all),
   };
 }
 
@@ -73,7 +84,7 @@ export async function ensureSubject(raw: string): Promise<string | null> {
   if (!name) return null;
   let found = state.all.find((s) => s.name.toLowerCase() === name.toLowerCase());
   if (!found) {
-    const { data } = await supabase.from("subjects").insert({ name }).select("id, name, created_by").single();
+    const { data } = await supabase.from("subjects").insert({ name }).select("id, name, created_by, color").single();
     if (data) found = data as Subject;
     else {
       await load();
@@ -103,4 +114,46 @@ export function useScope() {
     localStorage.setItem("sb-scope", s);
   };
   return [scope, setScope] as const;
+}
+
+const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function lev(a: string, b: string) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+/** Existing subjects that look like the same thing ("bio" ~ "Biology", "calc 2" ~ "Calculus 2", "biolgy" ~ "Biology"). */
+export function similarSubjects(raw: string, all: Subject[]) {
+  const q = norm(raw);
+  if (q.length < 2) return [];
+  const qt = q.split(" ");
+  return all.filter((s) => {
+    const n = norm(s.name);
+    if (n === q) return false;
+    const nt = n.split(" ");
+    const tokenPrefix = qt.length === nt.length && qt.every((t, i) => nt[i].startsWith(t) || t.startsWith(nt[i]));
+    const squashed = q.replace(/ /g, ""), ns = n.replace(/ /g, "");
+    return tokenPrefix || ns.startsWith(squashed) || squashed.startsWith(ns) || (squashed.length >= 4 && lev(squashed, ns) <= 2);
+  });
+}
+
+export async function renameSubject(id: number, name: string) {
+  const { error } = await supabase.rpc("rename_subject", { sid: id, new_name: name });
+  if (error) throw new Error(error.message);
+  await load();
+}
+export async function mergeSubject(fromId: number, intoId: number) {
+  const { error } = await supabase.rpc("merge_subject", { from_id: fromId, into_id: intoId });
+  if (error) throw new Error(error.message);
+  await load();
+}
+export async function setSubjectColor(id: number, color: string) {
+  emit({ all: state.all.map((s) => (s.id === id ? { ...s, color } : s)) });
+  const { error } = await supabase.from("subjects").update({ color }).eq("id", id);
+  if (error) {
+    await load();
+    throw new Error(error.message);
+  }
 }

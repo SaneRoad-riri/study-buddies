@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
-import { AiBox, Empty, Field, Loading, Modal, PageHeader, ScopeToggle, SearchBox, SubjectTag, timeAgo } from "@/components/ui";
+import { AiBox, SubjectPicker, Empty, Field, Loading, Modal, PageHeader, ScopeToggle, SearchBox, SubjectTag, timeAgo } from "@/components/ui";
 import { aiGenerate, saveDraft } from "@/lib/ai";
 import { useMembers } from "@/lib/data";
 import { ensureSubject, useScope, useSubjects } from "@/lib/subjects";
@@ -45,7 +45,7 @@ async function openFile(path: string) {
   else alert("Couldn't open the file: " + (error?.message ?? "unknown error"));
 }
 
-function Editor({ note, subjects, onSaved, onClose }: { note: Partial<Note> | null; subjects: string[]; onSaved: () => void; onClose: () => void }) {
+function Editor({ note, onSaved, onClose }: { note: Partial<Note> | null; onSaved: () => void; onClose: () => void }) {
   const { session } = useMe();
   const [title, setTitle] = useState(note?.title ?? "");
   const [subject, setSubject] = useState(note?.subject ?? "");
@@ -93,8 +93,7 @@ function Editor({ note, subjects, onSaved, onClose }: { note: Partial<Note> | nu
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} required className="input" placeholder="Cell division summary" autoFocus />
       </Field>
       <Field label="Subject">
-        <input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={60} list="note-subjects" className="input" placeholder="Biology" />
-        <datalist id="note-subjects">{subjects.map((s) => <option key={s} value={s} />)}</datalist>
+        <SubjectPicker value={subject} onChange={setSubject} />
       </Field>
       {ai ? (
         <AiBox
@@ -295,7 +294,7 @@ export default function NotesPage() {
       </Modal>
 
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? "Edit note" : "New note"} wide>
-        {editing && <Editor note={editing} subjects={subs.names} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
+        {editing && <Editor note={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
       </Modal>
     </div>
   );

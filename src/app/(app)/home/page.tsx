@@ -153,7 +153,7 @@ export default function Home() {
               const d = daysUntil(e.starts_at);
               return (
                 <li key={e.id} className="flex items-center gap-3">
-                  <span className="size-2.5 shrink-0 rounded-full" style={{ background: KINDS[e.kind].dot }} />
+                  <span className="size-2.5 shrink-0 rounded-full" style={{ background: e.color || subs.colorOf(e.subject) || KINDS[e.kind].dot }} />
                   <span className="min-w-0 flex-1 truncate font-semibold">{e.title}</span>
                   <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${e.kind === "exam" ? "bg-peach" : "bg-softer"}`}>
                     {e.kind === "exam" && d > 1 ? `${d} days` : whenLabel(e.starts_at)}

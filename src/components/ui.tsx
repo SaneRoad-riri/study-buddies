@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
+import { useSubjects } from "@/lib/subjects";
 
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: React.ReactNode }) {
   return (
@@ -80,8 +81,104 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 }
 
 export function SubjectTag({ subject }: { subject: string | null }) {
+  const { colorOf } = useSubjects();
   if (!subject) return null;
-  return <span className="inline-block w-fit max-w-full truncate rounded-full bg-softer px-2.5 py-0.5 text-xs font-bold text-accent-ink">{subject}</span>;
+  const c = colorOf(subject);
+  return (
+    <span
+      className="inline-block w-fit max-w-full truncate rounded-full bg-softer px-2.5 py-0.5 text-xs font-bold text-accent-ink"
+      style={c ? { background: `color-mix(in oklab, ${c} 18%, var(--surface))`, color: `color-mix(in oklab, ${c} 75%, var(--ink))` } : undefined}
+    >
+      {subject}
+    </span>
+  );
+}
+
+/** Choose a subject from the shared list (search as you type), or add a new one. Warns about look-alikes. */
+export function SubjectPicker({ value, onChange, placeholder = "Pick a subject" }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
+  const subs = useSubjects();
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const typed = q.trim();
+  const exact = typed ? subs.find(typed) : null;
+  const list = subs.all.filter((x) => !typed || x.name.toLowerCase().includes(typed.toLowerCase()));
+  const alike = typed && !exact ? subs.similar(typed).filter((x) => !list.includes(x)) : [];
+  const pick = (v: string) => {
+    onChange(v);
+    setQ("");
+    setOpen(false);
+  };
+  const dot = (name: string) => <span className="size-2.5 shrink-0 rounded-full" style={{ background: subs.colorOf(name) ?? "var(--accent)" }} />;
+
+  return (
+    <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOpen(false)}>
+      <div className="relative">
+        {value && !open && <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2">{dot(value)}</span>}
+        <input
+          value={open ? q : value}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => {
+            setQ("");
+            setOpen(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && open) {
+              e.stopPropagation();
+              setOpen(false);
+            }
+            if (e.key === "Enter") {
+              e.preventDefault();
+              if (exact) pick(exact.name);
+              else if (list.length === 1) pick(list[0].name);
+            }
+          }}
+          placeholder={value || placeholder}
+          maxLength={40}
+          className={`input ${value && !open ? "pl-9" : ""}`}
+        />
+      </div>
+      {open && (
+        <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-2xl border-[1.5px] border-line bg-surface p-1.5 shadow-lg">
+          {alike.length > 0 && (
+            <div className="mb-1 rounded-xl bg-butter p-2">
+              <p className="px-1 text-xs font-bold">Did you mean...</p>
+              {alike.map((x) => (
+                <button key={x.id} type="button" onClick={() => pick(x.name)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-bold hover:bg-white/60">
+                  {dot(x.name)} {x.name}
+                </button>
+              ))}
+            </div>
+          )}
+          {list.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              onClick={() => pick(x.name)}
+              className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold hover:bg-softer ${x.name === value ? "bg-soft" : ""}`}
+            >
+              {dot(x.name)}
+              <span className="flex-1 truncate">{x.name}</span>
+              {subs.mine.has(x.id) && <span className="text-[10px] font-bold text-muted">MINE</span>}
+            </button>
+          ))}
+          {typed && !exact && (
+            <button type="button" onClick={() => pick(typed)} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-bold text-accent-ink hover:bg-softer">
+              <Icon name="plus" size={15} /> Add &quot;{typed}&quot; as a new subject
+            </button>
+          )}
+          {!typed && list.length === 0 && <p className="px-3 py-2 text-sm text-muted">No subjects yet. Type one to add it.</p>}
+          {value && (
+            <button type="button" onClick={() => pick("")} className="mt-1 w-full rounded-xl px-3 py-2 text-left text-xs font-bold text-muted hover:bg-softer">
+              No subject
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {

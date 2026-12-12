@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon, RankBadge } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
-import { AiBox, Empty, Field, Loading, Modal, PageHeader, ScopeToggle, SearchBox, SubjectTag } from "@/components/ui";
+import { AiBox, SubjectPicker, Empty, Field, Loading, Modal, PageHeader, ScopeToggle, SearchBox, SubjectTag } from "@/components/ui";
 import { type AiQuiz, aiGenerate, takeDraft } from "@/lib/ai";
 import { useMembers } from "@/lib/data";
 import { ensureSubject, useScope, useSubjects } from "@/lib/subjects";
@@ -20,7 +20,7 @@ async function loadQuestions(id: number) {
 }
 
 /* ---------- editor ---------- */
-function QuizEditor({ quiz, subjects, onDone, onClose }: { quiz: Partial<Quiz>; subjects: string[]; onDone: () => void; onClose: () => void }) {
+function QuizEditor({ quiz, onDone, onClose }: { quiz: Partial<Quiz>; onDone: () => void; onClose: () => void }) {
   const blank = (): Question => ({ prompt: "", choices: ["", "", "", ""], answer: 0 });
   const [title, setTitle] = useState(quiz.title ?? "");
   const [subject, setSubject] = useState(quiz.subject ?? "");
@@ -68,8 +68,7 @@ function QuizEditor({ quiz, subjects, onDone, onClose }: { quiz: Partial<Quiz>; 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Quiz name"><input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={120} className="input" placeholder="Chapter 4 review" autoFocus /></Field>
         <Field label="Subject">
-          <input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={60} list="quiz-subjects" className="input" placeholder="Chemistry" />
-          <datalist id="quiz-subjects">{subjects.map((s) => <option key={s} value={s} />)}</datalist>
+          <SubjectPicker value={subject} onChange={setSubject} />
         </Field>
       </div>
 
@@ -348,7 +347,7 @@ export default function QuizzesPage() {
       )}
 
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? "Edit quiz" : "New quiz"} wide>
-        {editing && <QuizEditor quiz={editing} subjects={subs.names} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
+        {editing && <QuizEditor quiz={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
       </Modal>
       <Modal open={!!taking} onClose={() => setTaking(null)} title={taking?.quiz.title ?? ""}>
         {taking && <TakeQuiz key={taking.key} quiz={taking.quiz} questions={taking.questions} onFinished={load} />}
