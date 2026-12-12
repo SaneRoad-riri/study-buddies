@@ -17,7 +17,7 @@ const SOON = [
 ];
 
 export default function Home() {
-  const { session, name } = useMe();
+  const { session, name, profile } = useMe();
   const week = useMemo(() => startOfWeek(), []);
   const since60 = useMemo(() => {
     const d = new Date();
@@ -49,7 +49,21 @@ export default function Home() {
                 ? `You've studied ${fmtMinutes(weekMin)} this week. Keep it going!`
                 : "Ready for a focus session? Your first one this week is waiting."}
             </p>
-            <Link href="/timer" className="btn btn-primary mt-6">▶ Start focusing</Link>
+            <div className="mt-5 max-w-md">
+              <div className="flex justify-between text-sm font-bold">
+                <span>Weekly goal</span>
+                <span className="text-accent-ink">
+                  {fmtMinutes(weekMin)} / {fmtMinutes(profile.weekly_goal)} {weekMin >= profile.weekly_goal && "🎉"}
+                </span>
+              </div>
+              <div className="mt-1.5 h-3 overflow-hidden rounded-full bg-white/60">
+                <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${Math.min(100, (weekMin / profile.weekly_goal) * 100)}%` }} />
+              </div>
+            </div>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link href="/timer" className="btn btn-primary">▶ Start focusing</Link>
+              <Link href="/room" className="btn btn-ghost">👯 Study together</Link>
+            </div>
           </div>
           <div className="floaty self-center"><Mascot size={120} /></div>
         </div>
@@ -91,7 +105,7 @@ export default function Home() {
             {board.rows.slice(0, 5).map((r, i) => (
               <li key={r.user_id} className="flex items-center gap-3">
                 <span className="w-6 text-center font-bold text-muted">{r.minutes > 0 && i < 3 ? ["🥇", "🥈", "🥉"][i] : i + 1}</span>
-                <Avatar name={r.display_name || "?"} url={r.avatar_url} accent={r.accent} size={34} />
+                <Avatar name={r.display_name || "?"} url={r.avatar_url} emoji={r.avatar_emoji} accent={r.accent} size={34} />
                 <span className="min-w-0 flex-1 truncate font-semibold">{r.display_name || "Friend"}</span>
                 <span className="font-bold text-accent-ink">{fmtMinutes(r.minutes)}</span>
               </li>

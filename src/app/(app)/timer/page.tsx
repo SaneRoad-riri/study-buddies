@@ -5,6 +5,7 @@ import { Avatar, useMe } from "@/components/AppShell";
 import { Mascot } from "@/components/Mascot";
 import { logSession, useMySessions } from "@/lib/data";
 import { supabase } from "@/lib/supabase";
+import { chime } from "@/lib/chime";
 import { fmtMinutes, startOfDay } from "@/lib/time";
 
 type Phase = "focus" | "short" | "long";
@@ -13,25 +14,7 @@ const LABEL: Record<Phase, string> = { focus: "Focus", short: "Short break", lon
 const FOCUS_CHOICES = [15, 25, 45, 60];
 const BREAK: Record<Exclude<Phase, "focus">, number> = { short: 5, long: 15 };
 
-type Buddy = { key: string; name: string; avatar: string | null; accent: string | null; subject: string; phase: Phase | "idle" };
-
-function chime() {
-  try {
-    const ctx = new AudioContext();
-    [660, 880, 990].forEach((f, i) => {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.frequency.value = f;
-      o.type = "sine";
-      g.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.18);
-      g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + i * 0.18 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.18 + 0.5);
-      o.connect(g).connect(ctx.destination);
-      o.start(ctx.currentTime + i * 0.18);
-      o.stop(ctx.currentTime + i * 0.18 + 0.55);
-    });
-  } catch {}
-}
+type Buddy = { key: string; name: string; avatar: string | null; emoji: string | null; accent: string | null; subject: string; phase: Phase | "idle" };
 
 export default function TimerPage() {
   const { session, profile, name } = useMe();
@@ -169,6 +152,7 @@ export default function TimerPage() {
     channel.current?.track({
       name,
       avatar: profile?.avatar_url ?? null,
+      emoji: profile?.avatar_emoji ?? null,
       accent: profile?.accent ?? null,
       subject,
       phase: running ? phase : "idle",
@@ -291,7 +275,7 @@ export default function TimerPage() {
               <ul className="mt-3 space-y-3">
                 {others.map((b) => (
                   <li key={b.key} className="flex items-center gap-3">
-                    <Avatar name={b.name} url={b.avatar} accent={b.accent} size={34} />
+                    <Avatar name={b.name} url={b.avatar} emoji={b.emoji} accent={b.accent} size={34} />
                     <div className="min-w-0">
                       <p className="truncate font-bold">{b.name}</p>
                       <p className="truncate text-xs text-muted">{b.phase === "focus" ? `📖 ${b.subject || "Focusing"}` : "☕ On a break"}</p>

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "./supabase";
 
 export type StudySession = { id: number; subject: string | null; minutes: number; started_at: string; ended_at: string };
-export type Rank = { user_id: string; display_name: string | null; avatar_url: string | null; accent: string | null; minutes: number; sessions: number };
+export type Rank = { user_id: string; display_name: string | null; avatar_url: string | null; avatar_emoji: string | null; accent: string | null; minutes: number; sessions: number };
 
 export function useMySessions(userId: string, since: Date) {
   const [rows, setRows] = useState<StudySession[]>([]);

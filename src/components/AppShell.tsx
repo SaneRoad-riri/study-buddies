@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { Session } from "@supabase/supabase-js";
@@ -10,30 +10,133 @@ import { useSession } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { useTheme } from "@/lib/theme";
 
-export type Profile = { id: string; display_name: string | null; avatar_url: string | null; accent: string | null };
+export type Profile = {
+  id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  avatar_emoji: string | null;
+  accent: string | null;
+  weekly_goal: number;
+  member: boolean;
+  is_admin: boolean;
+};
+
+const PROFILE_COLS = "id, display_name, avatar_url, avatar_emoji, accent, weekly_goal, member, is_admin";
+export const INVITE_KEY = "sb-invite";
 
 const NAV = [
-  { href: "/home", icon: "🏠", label: "Home" },
-  { href: "/timer", icon: "⏱️", label: "Focus timer" },
-  { href: "/leaderboard", icon: "🏆", label: "Leaderboard" },
-  { href: "/progress", icon: "📈", label: "Progress" },
-  { href: null, icon: "📝", label: "Notes" },
-  { href: null, icon: "🃏", label: "Flashcards" },
-  { href: null, icon: "❓", label: "Quizzes" },
-  { href: null, icon: "📅", label: "Schedule" },
-  { href: null, icon: "💬", label: "Group chat" },
+  { href: "/home", icon: "🏠", label: "Home", mobile: "Home" },
+  { href: "/timer", icon: "⏱️", label: "Focus timer", mobile: "Focus" },
+  { href: "/room", icon: "👯", label: "Study room", mobile: "Room" },
+  { href: "/leaderboard", icon: "🏆", label: "Leaderboard", mobile: "Ranks" },
+  { href: "/progress", icon: "📈", label: "Progress", mobile: null },
+  { href: "/profile", icon: "🙂", label: "Profile", mobile: "Me" },
+  { href: null, icon: "📝", label: "Notes", mobile: null },
+  { href: null, icon: "🃏", label: "Flashcards", mobile: null },
+  { href: null, icon: "❓", label: "Quizzes", mobile: null },
+  { href: null, icon: "📅", label: "Schedule", mobile: null },
+  { href: null, icon: "💬", label: "Group chat", mobile: null },
 ];
 
-const Ctx = createContext<{ session: Session; profile: Profile | null; name: string } | null>(null);
+type Me = { session: Session; profile: Profile; name: string; reloadProfile: () => Promise<void> };
+const Ctx = createContext<Me | null>(null);
 export const useMe = () => useContext(Ctx)!;
 
-export function Avatar({ name, url, size = 40, accent }: { name: string; url?: string | null; size?: number; accent?: string | null }) {
+export function Avatar({
+  name,
+  url,
+  emoji,
+  size = 40,
+  accent,
+}: {
+  name: string;
+  url?: string | null;
+  emoji?: string | null;
+  size?: number;
+  accent?: string | null;
+}) {
+  const bg = accent || "var(--accent)";
+  if (emoji)
+    return (
+      <div
+        className="grid shrink-0 place-items-center rounded-full"
+        style={{ width: size, height: size, fontSize: size * 0.55, background: `color-mix(in oklab, ${bg} 28%, white)`, boxShadow: `inset 0 0 0 2px ${bg}` }}
+      >
+        {emoji}
+      </div>
+    );
   if (url)
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={url} alt="" width={size} height={size} referrerPolicy="no-referrer" className="shrink-0 rounded-full border-2" style={{ borderColor: accent || "var(--accent)", width: size, height: size }} />;
+    return <img src={url} alt="" width={size} height={size} referrerPolicy="no-referrer" className="shrink-0 rounded-full border-2 object-cover" style={{ borderColor: bg, width: size, height: size }} />;
   return (
-    <div className="grid shrink-0 place-items-center rounded-full font-display font-bold text-white" style={{ width: size, height: size, background: accent || "var(--accent)", fontSize: size * 0.42 }}>
+    <div className="grid shrink-0 place-items-center rounded-full font-display font-bold text-white" style={{ width: size, height: size, background: bg, fontSize: size * 0.42 }}>
       {name[0]?.toUpperCase() || "?"}
+    </div>
+  );
+}
+
+function JoinSquad({ onJoined }: { onJoined: () => Promise<void> }) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const tryJoin = useCallback(
+    async (c: string) => {
+      setBusy(true);
+      setError("");
+      const { data, error } = await supabase.rpc("join_squad", { code: c });
+      if (error || !data) {
+        localStorage.removeItem(INVITE_KEY);
+        setError(error ? error.message : "That code doesn't match. Ask your friend for the latest one!");
+        setBusy(false);
+        return;
+      }
+      localStorage.removeItem(INVITE_KEY);
+      await onJoined();
+    },
+    [onJoined],
+  );
+
+  // came from an invite link? join automatically
+  useEffect(() => {
+    const saved = localStorage.getItem(INVITE_KEY);
+    if (saved) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCode(saved);
+      tryJoin(saved);
+    }
+  }, [tryJoin]);
+
+  return (
+    <div className="grid min-h-screen place-items-center p-5">
+      <div className="card w-full max-w-md p-8 text-center">
+        <div className="floaty mx-auto w-fit"><Mascot size={80} mood="wow" /></div>
+        <h1 className="mt-4 font-display text-3xl font-bold">Got an invite code?</h1>
+        <p className="mt-2 text-muted">Study Buddies is just for our squad. Ask a friend who&apos;s already in for the code or their invite link.</p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            tryJoin(code);
+          }}
+          className="mt-6 space-y-3"
+        >
+          <input
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase())}
+            placeholder="ABC123"
+            maxLength={12}
+            className="input text-center font-display text-2xl font-bold tracking-[0.3em]"
+            autoFocus
+          />
+          <button disabled={busy || !code.trim()} className="btn btn-primary w-full disabled:opacity-60">
+            {busy ? "Checking..." : "Join the squad 🎉"}
+          </button>
+        </form>
+        {error && <p className="mt-3 rounded-2xl bg-peach p-3 text-sm font-semibold">{error}</p>}
+        <button onClick={() => supabase.auth.signOut()} className="mt-6 text-sm font-semibold text-muted underline">
+          Use a different Google account
+        </button>
+      </div>
     </div>
   );
 }
@@ -43,55 +146,69 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const { session, loading } = useSession();
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [profileError, setProfileError] = useState("");
   const { accent } = useTheme();
   const saved = useRef<string | null>(null);
+  const userId = session?.user.id;
 
   useEffect(() => {
     if (!loading && !session) router.replace("/" + window.location.search + window.location.hash);
   }, [loading, session, router]);
 
+  const reloadProfile = useCallback(async () => {
+    if (!userId) return;
+    const { data, error } = await supabase.from("profiles").select(PROFILE_COLS).eq("id", userId).single();
+    if (error) setProfileError(error.message);
+    else {
+      setProfile(data as Profile);
+      saved.current = data.accent ?? null;
+    }
+  }, [userId]);
+
   useEffect(() => {
-    if (!session) return;
-    supabase
-      .from("profiles")
-      .select("id, display_name, avatar_url, accent")
-      .eq("id", session.user.id)
-      .single()
-      .then(({ data }) => {
-        setProfile(data);
-        saved.current = data?.accent ?? null;
-      });
-  }, [session]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    reloadProfile();
+  }, [reloadProfile]);
 
   // Remember the chosen color on the profile so friends see it on the leaderboard.
   useEffect(() => {
-    if (!session || !profile || saved.current === accent) return;
+    if (!userId || !profile?.member || saved.current === accent) return;
     const t = setTimeout(() => {
       saved.current = accent;
-      supabase.from("profiles").update({ accent }).eq("id", session.user.id).then();
+      supabase.from("profiles").update({ accent }).eq("id", userId).then();
     }, 800);
     return () => clearTimeout(t);
-  }, [accent, session, profile]);
+  }, [accent, userId, profile?.member]);
 
-  if (loading || !session) {
+  if (loading || !session || !profile) {
     return (
-      <div className="grid min-h-screen place-items-center">
-        <div className="floaty"><Mascot size={72} mood="sleepy" /></div>
+      <div className="grid min-h-screen place-items-center p-6 text-center">
+        <div>
+          <div className="floaty mx-auto w-fit"><Mascot size={72} mood="sleepy" /></div>
+          {profileError && (
+            <p className="mt-4 max-w-sm text-sm text-muted">
+              Couldn&apos;t load your profile ({profileError}).{" "}
+              <button className="font-bold text-accent-ink underline" onClick={() => location.reload()}>Try again</button>
+            </p>
+          )}
+        </div>
       </div>
     );
   }
 
-  const name = profile?.display_name || session.user.email?.split("@")[0] || "friend";
+  if (!profile.member) return <JoinSquad onJoined={reloadProfile} />;
+
+  const name = profile.display_name || session.user.email?.split("@")[0] || "friend";
 
   return (
-    <Ctx.Provider value={{ session, profile, name }}>
+    <Ctx.Provider value={{ session, profile, name, reloadProfile }}>
       <div className="flex min-h-screen">
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r-[1.5px] border-line bg-surface p-5 md:flex">
-          <Link href="/home" className="mb-8 flex items-center gap-2.5">
+        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col overflow-y-auto border-r-[1.5px] border-line bg-surface p-5 md:flex">
+          <Link href="/home" className="mb-6 flex items-center gap-2.5">
             <div className="rounded-2xl bg-softer p-1"><Mascot size={34} /></div>
             <span className="font-display text-xl font-bold">study buddies</span>
           </Link>
-          <nav className="flex flex-col gap-1">
+          <nav className="flex flex-col gap-0.5">
             {NAV.map((n) =>
               n.href ? (
                 <Link
@@ -105,7 +222,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {n.label}
                 </Link>
               ) : (
-                <span key={n.label} className="flex items-center gap-3 rounded-2xl px-4 py-2.5 font-semibold text-muted/60" title="Coming soon">
+                <span key={n.label} className="flex items-center gap-3 rounded-2xl px-4 py-2 font-semibold text-muted/60" title="Coming soon">
                   <span className="opacity-60">{n.icon}</span>
                   {n.label}
                   <span className="ml-auto rounded-full bg-softer px-2 py-0.5 text-[10px] font-bold tracking-wide">SOON</span>
@@ -126,18 +243,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
             <div className="ml-auto flex items-center gap-2">
               <ModeToggle />
-              <Avatar name={name} url={profile?.avatar_url} />
+              <Link href="/profile" aria-label="Your profile" className="rounded-full transition hover:scale-105">
+                <Avatar name={name} url={profile.avatar_url} emoji={profile.avatar_emoji} />
+              </Link>
             </div>
           </header>
           <main className="flex-1 px-5 pb-28 pt-4 sm:px-10 md:pb-10">{children}</main>
         </div>
 
-        {/* mobile bottom nav */}
         <nav className="fixed inset-x-3 bottom-3 z-20 flex justify-around rounded-full border-[1.5px] border-line bg-surface/95 p-1.5 shadow-lg backdrop-blur md:hidden">
-          {NAV.filter((n) => n.href).map((n) => (
+          {NAV.filter((n) => n.href && n.mobile).map((n) => (
             <Link key={n.label} href={n.href!} className={`flex flex-1 flex-col items-center rounded-full py-1.5 text-[11px] font-bold ${path === n.href ? "bg-soft text-accent-ink" : "text-muted"}`}>
               <span className="text-lg leading-none">{n.icon}</span>
-              {n.label.split(" ")[0]}
+              {n.mobile}
             </Link>
           ))}
         </nav>

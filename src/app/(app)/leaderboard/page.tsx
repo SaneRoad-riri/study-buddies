@@ -62,7 +62,7 @@ export default function LeaderboardPage() {
               return (
                 <div key={r.user_id} className="flex w-28 flex-col items-center sm:w-36">
                   {i === 0 && <span className="floaty text-3xl">👑</span>}
-                  <Avatar name={name} url={r.avatar_url} accent={r.accent} size={i === 0 ? 72 : 56} />
+                  <Avatar name={name} url={r.avatar_url} emoji={r.avatar_emoji} accent={r.accent} size={i === 0 ? 72 : 56} />
                   <p className="mt-2 max-w-full truncate font-bold">{name.split(" ")[0]}</p>
                   <p className="text-sm font-bold text-accent-ink">{fmtMinutes(r.minutes)}</p>
                   <div className={`mt-2 grid w-full place-items-center rounded-t-2xl border-[1.5px] border-b-0 border-line text-3xl ${PODIUM_H[i]} ${PODIUM_BG[i]}`}>{MEDAL[i]}</div>
@@ -78,7 +78,7 @@ export default function LeaderboardPage() {
               return (
                 <li key={r.user_id} className={`flex items-center gap-4 px-5 py-3.5 ${me ? "bg-softer" : ""}`}>
                   <span className="w-7 text-center font-display text-lg font-bold text-muted">{r.minutes > 0 && i < 3 ? MEDAL[i] : i + 1}</span>
-                  <Avatar name={name} url={r.avatar_url} accent={r.accent} size={40} />
+                  <Avatar name={name} url={r.avatar_url} emoji={r.avatar_emoji} accent={r.accent} size={40} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-bold">{name}{me && <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs text-white">you</span>}</p>
                     <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-softer">

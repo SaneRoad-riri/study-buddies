@@ -18,13 +18,20 @@ export default function Landing() {
   const { session } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [invited, setInvited] = useState(false);
 
   // Google sends errors back in the URL (e.g. if the sign-in was cancelled).
   useEffect(() => {
     const q = new URLSearchParams(window.location.search + window.location.hash.replace("#", "&"));
+    const invite = q.get("invite");
+    if (invite) {
+      localStorage.setItem("sb-invite", invite.toUpperCase());
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setInvited(true);
+    } else if (localStorage.getItem("sb-invite")) setInvited(true);
     const msg = q.get("error_description");
     if (msg) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
+       
       setError(msg.replace(/\+/g, " "));
       window.history.replaceState(null, "", "/");
     }
@@ -117,6 +124,7 @@ export default function Landing() {
           <section className="flex flex-col justify-center p-8 sm:p-12">
             <div className="mx-auto w-full max-w-sm">
               <div className="mb-4"><Mascot size={64} /></div>
+              {invited && <p className="mb-3 w-fit rounded-full bg-mint px-3 py-1 text-sm font-bold">💌 You&apos;ve been invited!</p>}
               <h2 className="font-display text-3xl font-bold sm:text-4xl">Join your study squad</h2>
               <p className="mt-2 text-muted">Sign in with your Gmail to save your hours and climb the leaderboard. New here? The same button creates your account.</p>
 
