@@ -1,26 +1,140 @@
 @import "tailwindcss";
 
+/* Every color is derived from one --accent, so any color the user picks works. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --accent: #7c6bd6;
+  --paper: #fbf9f5;
+  --card: #ffffff;
+  --ink: #26232e;
+  --bg: color-mix(in oklab, var(--accent) 7%, var(--paper));
+  --surface: var(--card);
+  --surface-2: color-mix(in oklab, var(--accent) 5%, var(--card));
+  --soft: color-mix(in oklab, var(--accent) 22%, var(--card));
+  --softer: color-mix(in oklab, var(--accent) 12%, var(--card));
+  --accent-ink: color-mix(in oklab, var(--accent) 70%, var(--ink));
+  --text: var(--ink);
+  --muted: color-mix(in oklab, var(--ink) 58%, var(--card));
+  --line: color-mix(in oklab, var(--ink) 12%, var(--card));
+  --peach: #fbe3d6;
+  --mint: #dcf1e5;
+  --butter: #fbf0cc;
+}
+
+[data-mode="dark"] {
+  --paper: #16141b;
+  --card: #211e28;
+  --ink: #f2eff8;
+  --accent-ink: color-mix(in oklab, var(--accent) 55%, white);
+  --soft: color-mix(in oklab, var(--accent) 32%, var(--card));
+  --peach: #3a2a26;
+  --mint: #1f3329;
+  --butter: #3a3322;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-soft: var(--soft);
+  --color-softer: var(--softer);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-peach: var(--peach);
+  --color-mint: var(--mint);
+  --color-butter: var(--butter);
+  --font-sans: var(--font-body);
+  --font-display: var(--font-display);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: light;
+}
+html[data-mode="dark"] {
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body), system-ui, sans-serif;
+  transition: background-color 0.25s ease;
+}
+
+.font-display {
+  font-family: var(--font-display), system-ui, sans-serif;
+}
+
+@layer components {
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  padding: 0.8rem 1.4rem;
+  font-weight: 700;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.2s;
+}
+.btn:active {
+  transform: translateY(1px) scale(0.99);
+}
+.btn-primary {
+  background: var(--accent);
+  color: white;
+  box-shadow: 0 4px 0 color-mix(in oklab, var(--accent) 70%, black);
+}
+.btn-primary:hover {
+  filter: brightness(1.05);
+}
+.btn-ghost {
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  color: var(--text);
+}
+.btn-ghost:hover {
+  border-color: var(--accent);
+}
+
+.card {
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: 1.5rem;
+}
+
+.input {
+  width: 100%;
+  border-radius: 1rem;
+  border: 1.5px solid var(--line);
+  background: var(--surface-2);
+  padding: 0.85rem 1rem;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 18%, transparent);
+}
+}
+
+@keyframes floaty {
+  0%, 100% { transform: translateY(0) rotate(var(--r, 0deg)); }
+  50% { transform: translateY(-8px) rotate(var(--r, 0deg)); }
+}
+.floaty {
+  animation: floaty 4s ease-in-out infinite;
+}
+
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.marquee {
+  animation: marquee 40s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floaty, .marquee { animation: none; }
 }
