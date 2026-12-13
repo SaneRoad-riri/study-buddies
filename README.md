@@ -6,8 +6,6 @@ Live site: https://riri-studybuddy.vercel.app
 
 ## Features
 
-Features marked **(pending)** are in an open pull request and are not on the live site until it is merged.
-
 ### Studying together
 
 - **Focus timer.** A pomodoro timer that keeps running while you move around the site, with alarm sounds, background sounds made in code (rain, white noise and more) and a full-screen focus mode (Space pauses, Esc exits, controls fade when idle).
@@ -17,7 +15,7 @@ Features marked **(pending)** are in an open pull request and are not on the liv
 
 ### Study materials
 
-- **Notes.** Shared notes with subjects. A PDF can be read in the browser so the AI can turn it into notes, flashcards or a quiz. **(pending, PR #6)** Notes attach files by a share link (Google Drive, Docs, Slides, Dropbox, OneDrive) instead of uploading them, to save storage.
+- **Notes.** Shared notes with subjects. A PDF can be read in the browser so the AI can turn it into notes, flashcards or a quiz. Notes attach files by a share link (Google Drive, Docs, Slides, Dropbox, OneDrive) instead of uploading them, to save storage.
 - **Flashcards.** Decks with spaced repetition, a full-screen focus mode, "only cards I missed" rounds, and paste import with a preview.
 - **Quizzes.** Practice mode, timed exam mode, and "practice my mistakes" rounds. Any note can be turned into a quiz in one tap.
 - **AI helpers.** Turn study text or a PDF into flashcards, a quiz or tidy notes. Each person gets 30 AI requests a day.
@@ -34,7 +32,7 @@ Features marked **(pending)** are in an open pull request and are not on the liv
 - **Invite codes.** The first person to sign up becomes the admin. The admin can make a new invite code, and the profile page has a copyable invite message.
 - **Profile.** Nickname, an animal avatar, weekly goal, your subjects, notification settings, and a welcome tour you can take again.
 - **Color themes.** Every color comes from one `--accent` variable (see `src/app/globals.css`), so each person can pick any theme color.
-- **Squad theme (pending, PR #5).** An admin page at `/theme` for a shared background picture (on Home or everywhere), uploaded music tracks, and daily quotes from Mochi. Members can turn the wallpaper and music off on their own device.
+- **Squad theme.** An admin page at `/theme` for a shared background picture (on Home or everywhere), uploaded music tracks, and daily quotes from Mochi. Members can turn the wallpaper and music off on their own device.
 
 ## Tech stack
 
@@ -91,9 +89,9 @@ These run on Supabase, not on Vercel:
 | `ai` | Turns study text into flashcards, a quiz or notes with Groq, and counts each person's daily limit |
 | `notify-chat` | Sends push notifications for new chat messages, mentions and replies, and skips quiet hours |
 | `streak-reminder` | Run hourly by `pg_cron`; reminds people who have not studied yet today at their chosen hour |
-| `fetch-pdf` | Downloads a PDF from a share link for a signed-in squad member, so the browser can read it (pending, PR #6) |
+| `fetch-pdf` | Downloads a PDF from a share link for a signed-in squad member, so the browser can read it |
 
-Only `fetch-pdf` has its source in this repo (`supabase/functions/fetch-pdf`, after PR #6 merges). Deploy a function with the Supabase CLI:
+Only `fetch-pdf` has its source in this repo (`supabase/functions/fetch-pdf`). Deploy a function with the Supabase CLI:
 
 ```bash
 supabase functions deploy fetch-pdf --project-ref <project-ref> --no-verify-jwt
