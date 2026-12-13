@@ -22,7 +22,7 @@ type Tile = {
   today: number;
 };
 
-const ORDER: Record<Tile["state"], number> = { studying: 0, break: 1, idle: 2, offline: 3 };
+const ORDER: Record<Tile["state"], number> = { studying: 0, break: 1, online: 2, idle: 3, offline: 4 };
 
 function Countdown({ endAt }: { endAt: number }) {
   const [now, setNow] = useState(() => Date.now());
@@ -51,7 +51,7 @@ function Face({ t, size }: { t: Tile; size: number }) {
 function CallTile({ t, me }: { t: Tile; me: boolean }) {
   const tint = t.accent || "var(--accent)";
   const label =
-    t.state === "studying" ? (t.subject ? `Studying ${t.subject}` : "Studying") : t.state === "break" ? "On a break" : t.state === "idle" ? "Sleeping on call" : "Offline";
+    t.state === "studying" ? (t.subject ? `Studying ${t.subject}` : "Studying") : t.state === "break" ? "On a break" : t.state === "online" ? "Online" : t.state === "idle" ? "Sleeping on call" : "Offline";
 
   return (
     <div
@@ -81,6 +81,11 @@ function CallTile({ t, me }: { t: Tile; me: boolean }) {
             <Icon name="coffee" size={22} />
           </span>
         )}
+        {t.state === "online" && (
+          <span className="absolute bottom-1 right-1 size-5 rounded-full border-[3px] border-surface" style={{ background: tint }} aria-hidden>
+            <span className="absolute inset-0 animate-ping rounded-full opacity-40" style={{ background: tint }} />
+          </span>
+        )}
         {t.state === "idle" && (
           <span className="pointer-events-none absolute -right-3 -top-3 font-display font-bold text-muted" aria-hidden>
             <span className="zzz inline-block text-sm">z</span>
@@ -91,7 +96,7 @@ function CallTile({ t, me }: { t: Tile; me: boolean }) {
       </div>
 
       <p className="mt-4 max-w-full truncate font-display text-lg font-bold">{t.name}</p>
-      <p className="max-w-full truncate text-sm font-semibold" style={{ color: t.state === "studying" ? tint : "var(--muted)" }}>{label}</p>
+      <p className="max-w-full truncate text-sm font-semibold" style={{ color: t.state === "studying" || t.state === "online" ? tint : "var(--muted)" }}>{label}</p>
       <p className="mt-1 text-xs text-muted">
         {t.endAt && (t.state === "studying" || t.state === "break") ? <Countdown endAt={t.endAt} /> : <>Today {fmtMinutes(t.today)}</>}
       </p>
@@ -124,7 +129,7 @@ export default function CallPage() {
     // you, even before the leaderboard loads
     if (!list.some((t) => t.id === me)) {
       const b = online.get(me);
-      list.push({ id: me, name, avatar: profile.avatar_url, emoji: profile.avatar_emoji, accent: profile.accent, state: b?.status ?? "idle", subject: b?.subject ?? "", endAt: b?.endAt ?? null, today: 0 });
+      list.push({ id: me, name, avatar: profile.avatar_url, emoji: profile.avatar_emoji, accent: profile.accent, state: b?.status ?? "online", subject: b?.subject ?? "", endAt: b?.endAt ?? null, today: 0 });
     }
     return list.sort((a, b) => (a.id === me ? -1 : b.id === me ? 1 : ORDER[a.state] - ORDER[b.state] || b.today - a.today));
   }, [rows, buddies, me, name, profile]);
@@ -149,6 +154,7 @@ export default function CallPage() {
       <div className="mt-5 flex flex-wrap gap-2 text-sm font-bold">
         <span className="rounded-full bg-mint px-3 py-1">{count("studying")} studying</span>
         <span className="rounded-full bg-peach px-3 py-1">{count("break")} on a break</span>
+        <span className="rounded-full bg-soft px-3 py-1 text-accent-ink">{count("online")} online</span>
         <span className="rounded-full bg-softer px-3 py-1">{count("idle")} sleeping</span>
         <span className="rounded-full border-[1.5px] border-line px-3 py-1 text-muted">{count("offline")} offline</span>
       </div>

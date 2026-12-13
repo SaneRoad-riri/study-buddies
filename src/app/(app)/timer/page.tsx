@@ -184,7 +184,7 @@ export default function TimerPage() {
   const R = 120;
   const C = 2 * Math.PI * R;
   const todayMin = today.rows.reduce((a, r) => a + r.minutes, 0);
-  const others = buddies.filter((b) => b.key !== session.user.id && b.status !== "idle");
+  const others = buddies.filter((b) => b.key !== session.user.id && (b.status === "studying" || b.status === "break"));
 
   return (
     <div className="mx-auto max-w-5xl">
