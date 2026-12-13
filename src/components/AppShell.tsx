@@ -39,11 +39,11 @@ const SIDEBAR_KEY = "sb-sidebar";
 const NAV: { href: string; icon: IconName; label: string; mobile: string | null }[] = [
   { href: "/home", icon: "home", label: "Home", mobile: "Home" },
   { href: "/timer", icon: "timer", label: "Focus timer", mobile: "Focus" },
-  { href: "/room", icon: "room", label: "Study call", mobile: "Call" },
-  { href: "/chat", icon: "chat", label: "Group chat", mobile: "Chat" },
+  { href: "/room", icon: "room", label: "Study call", mobile: null },
+  { href: "/chat", icon: "chat", label: "Group chat", mobile: null },
   { href: "/notes", icon: "notes", label: "Notes", mobile: null },
-  { href: "/flashcards", icon: "cards", label: "Flashcards", mobile: null },
-  { href: "/quizzes", icon: "quiz", label: "Quizzes", mobile: null },
+  { href: "/flashcards", icon: "cards", label: "Flashcards", mobile: "Flashcards" },
+  { href: "/quizzes", icon: "quiz", label: "Quizzes", mobile: "Quizzes" },
   { href: "/schedule", icon: "calendar", label: "Schedule", mobile: null },
   { href: "/leaderboard", icon: "trophy", label: "Leaderboard", mobile: null },
   { href: "/progress", icon: "chart", label: "Progress", mobile: null },
@@ -367,9 +367,10 @@ function MobileNav({ path, unread }: { path: string; unread: number }) {
                 key={n.label}
                 href={n.href}
                 onClick={() => setOpen(false)}
-                className={`flex flex-col items-center gap-1 rounded-2xl px-2 py-3 text-center text-xs font-bold ${path === n.href ? "bg-soft text-accent-ink" : "text-muted hover:bg-softer"}`}
+                className={`relative flex flex-col items-center gap-1 rounded-2xl px-2 py-3 text-center text-xs font-bold ${path === n.href ? "bg-soft text-accent-ink" : "text-muted hover:bg-softer"}`}
               >
                 <Icon name={n.icon} size={24} />
+                {n.href === "/chat" && unread > 0 && <Badge n={unread} className="absolute right-3 top-2" />}
                 {n.label}
               </Link>
             ))}
@@ -384,16 +385,17 @@ function MobileNav({ path, unread }: { path: string; unread: number }) {
         {NAV.filter((n) => n.mobile).map((n) => (
           <Link key={n.label} href={n.href} onClick={() => setOpen(false)} className={`relative flex flex-1 flex-col items-center rounded-full py-1.5 text-[11px] font-bold ${path === n.href ? "bg-soft text-accent-ink" : "text-muted"}`}>
             <Icon name={n.icon} size={22} />
-            {n.href === "/chat" && unread > 0 && <Badge n={unread} className="absolute right-[18%] top-0" />}
             {n.mobile}
           </Link>
         ))}
         <button
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
-          className={`flex flex-1 flex-col items-center rounded-full py-1.5 text-[11px] font-bold ${open || inMore ? "bg-soft text-accent-ink" : "text-muted"}`}
+          aria-label={unread > 0 && !open ? `More, ${unread} unread chat message${unread === 1 ? "" : "s"}` : "More"}
+          className={`relative flex flex-1 flex-col items-center rounded-full py-1.5 text-[11px] font-bold ${open || inMore ? "bg-soft text-accent-ink" : "text-muted"}`}
         >
           <Icon name={open ? "close" : "more"} size={22} />
+          {unread > 0 && !open && <span className="absolute right-[26%] top-1 h-2.5 w-2.5 rounded-full bg-[#f05a5a] ring-2 ring-surface" />}
           More
         </button>
       </nav>
