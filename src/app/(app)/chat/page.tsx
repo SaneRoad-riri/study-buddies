@@ -836,7 +836,18 @@ function SquadPanel({ msgs }: { msgs: Message[] }) {
     const rank = (id: string) => (id === session.user.id ? 0 : live.get(id)?.status === "studying" ? 1 : live.has(id) ? 2 : 3);
     return rank(a.id) - rank(b.id) || (a.display_name ?? "").localeCompare(b.display_name ?? "");
   });
-  const shared = msgs.filter((m) => m.card && m.id > 0).slice(-6).reverse();
+  // Newest first, each item once even if it was shared more than once.
+  const seenCards = new Set<string>();
+  const shared = msgs
+    .filter((m) => m.card && m.id > 0)
+    .reverse()
+    .filter((m) => {
+      const k = `${m.card!.kind}:${m.card!.id}`;
+      if (seenCards.has(k)) return false;
+      seenCards.add(k);
+      return true;
+    })
+    .slice(0, 6);
   return (
     <aside className="hidden min-h-0 flex-col gap-4 overflow-y-auto lg:flex" aria-label="Squad">
       <div className="card p-4">
@@ -975,7 +986,7 @@ function SharePicker({ onPick, onClose }: { onPick: (c: ChatCard) => void; onClo
               onClick={() => onPick({ kind: r.kind, id: r.id, title: r.title, sub: r.sub })}
               className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-softer"
             >
-              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-softer text-accent-ink"><Icon name={CARD_META[r.kind].icon} size={16} /></span>
+              <span className={`grid size-9 shrink-0 place-items-center rounded-xl text-accent-ink ${CARD_META[r.kind].tone}`}><Icon name={CARD_META[r.kind].icon} size={18} /></span>
               <span className="min-w-0">
                 <span className="block truncate text-sm font-bold">{r.title}</span>
                 {r.sub && <span className="block truncate text-xs text-muted">{r.sub}</span>}

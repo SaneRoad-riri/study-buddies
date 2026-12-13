@@ -543,7 +543,7 @@ export default function FlashcardsPage() {
                     <button onClick={() => start(d, "quiz")} disabled={n < 4} title={n < 4 ? "Needs at least 4 cards" : ""} className="btn btn-ghost flex-1 py-2 disabled:opacity-50"><Icon name="quiz" size={16} /> Quiz me</button>
                   </div>
                   <div className="mt-3 flex items-center justify-end gap-3 text-xs font-bold text-muted">
-                    <ShareButton small up className="mr-auto" card={{ kind: "deck", id: d.id, title: d.title, sub: [d.subject, `${n} card${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ") }} />
+                    <ShareButton small className="mr-auto" card={{ kind: "deck", id: d.id, title: d.title, sub: [d.subject, `${n} card${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ") }} />
                     {mine &&
                       (confirmDel === d.id ? (
                         <>

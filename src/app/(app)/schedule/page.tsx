@@ -357,7 +357,7 @@ export default function Schedule() {
               </div>
             )}
             <div className="flex flex-wrap justify-end gap-2">
-              <ShareButton up className="mr-auto" card={{ kind: "event", id: viewing.id, title: viewing.title, sub: `${KINDS[viewing.kind].label} · ${new Date(viewing.starts_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}, ${timeOf(viewing.starts_at)}` }} />
+              <ShareButton className="mr-auto" card={{ kind: "event", id: viewing.id, title: viewing.title, sub: `${KINDS[viewing.kind].label} · ${new Date(viewing.starts_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}, ${timeOf(viewing.starts_at)}` }} />
             {viewing.owner_id === session.user.id && (
               <>
                 <button className="btn btn-ghost text-red-500" onClick={() => remove(viewing)}><Icon name="trash" size={18} /> Delete</button>
