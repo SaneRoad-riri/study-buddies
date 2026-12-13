@@ -10,6 +10,7 @@ import { Mascot } from "@/components/Mascot";
 import { ModeToggle } from "@/components/ThemePicker";
 import { Tour } from "@/components/Tour";
 import { useSession } from "@/lib/auth";
+import { noteMemberIds } from "@/lib/data";
 import { AWAY_AFTER, type Buddy, type MyStatus, TIMER_EVENT, readMyStatus } from "@/lib/presence";
 import { registerSW } from "@/lib/push";
 import { supabase } from "@/lib/supabase";
@@ -254,6 +255,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       c.on("presence", { event: "sync" }, () => {
         const state = c.presenceState<Omit<Buddy, "key">>();
         setBuddies(Object.entries(state).map(([key, metas]) => ({ key, ...metas[metas.length - 1] })));
+        noteMemberIds(Object.keys(state));
       }).subscribe((s) => {
         if (!alive || ch !== c) return;
         if (s === "SUBSCRIBED") {
