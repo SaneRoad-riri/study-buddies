@@ -83,9 +83,17 @@ export async function logSession(subject: string, minutes: number, startedAt: Da
   });
 }
 
-export type Member = { id: string; display_name: string | null; avatar_url: string | null; avatar_emoji: string | null; accent: string | null };
+export type Member = {
+  id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  avatar_emoji: string | null;
+  accent: string | null;
+  /** When they last had the site open (kept fresh about once a minute while they do). */
+  last_seen: string | null;
+};
 
-const MEMBER_COLS = "id, display_name, avatar_url, avatar_emoji, accent";
+const MEMBER_COLS = "id, display_name, avatar_url, avatar_emoji, accent, last_seen";
 let members = new Map<string, Member>();
 let membersLoad: Promise<void> | null = null;
 let membersLoaded = false;
@@ -109,6 +117,14 @@ export function refreshMembers() {
   return membersLoad;
 }
 
+/** Says you're here right now, for "Last seen". The server skips it if it was done in the last 45s. */
+export function markSeen() {
+  return Promise.resolve(supabase.rpc("touch_last_seen")).then(
+    () => {},
+    () => {},
+  );
+}
+
 /** Someone we don't know yet showed up (a new message, presence, a score): reload the squad, at most every 5s. */
 export function noteMemberIds(ids: Iterable<string>) {
   if (!membersLoaded) return;
@@ -120,7 +136,7 @@ export function noteMemberIds(ids: Iterable<string>) {
 }
 
 function sameMember(a: Member | undefined, b: Member) {
-  return !!a && a.display_name === b.display_name && a.avatar_url === b.avatar_url && a.avatar_emoji === b.avatar_emoji && a.accent === b.accent;
+  return !!a && a.display_name === b.display_name && a.avatar_url === b.avatar_url && a.avatar_emoji === b.avatar_emoji && a.accent === b.accent && a.last_seen === b.last_seen;
 }
 
 /** One channel for the whole visit: new friends joining and profile edits show up without a reload. */
@@ -138,7 +154,7 @@ function watchMembers() {
         setMembers(next);
         return;
       }
-      const m: Member = { id: r.id, display_name: r.display_name, avatar_url: r.avatar_url, avatar_emoji: r.avatar_emoji, accent: r.accent };
+      const m: Member = { id: r.id, display_name: r.display_name, avatar_url: r.avatar_url, avatar_emoji: r.avatar_emoji, accent: r.accent, last_seen: r.last_seen ?? null };
       if (sameMember(members.get(r.id), m)) return;
       setMembers(new Map(members).set(r.id, m));
     })

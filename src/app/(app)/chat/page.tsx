@@ -8,7 +8,9 @@ import { CARD_META, CardView, type CardKind, type ChatCard, cleanCard } from "@/
 import { REACTIONS, REACTION_LABEL, Reaction, type ReactionId, STICKERS, STICKER_LABEL, Sticker, type StickerId, isReaction, isSticker } from "@/components/Stickers";
 import { LoadingList } from "@/components/ui";
 import { noteMemberIds, useMembers } from "@/lib/data";
+import { useNow } from "@/lib/presence";
 import { notifyChat } from "@/lib/push";
+import { agoText, fullTime } from "@/lib/time";
 import { READ_EVENT, chatReadBeforeOpen, noteChatRead } from "@/lib/unread";
 import { supabase } from "@/lib/supabase";
 
@@ -833,10 +835,12 @@ export default function Chat() {
 function SquadPanel({ msgs }: { msgs: Message[] }) {
   const { session, buddies } = useMe();
   const members = useMembers();
+  const now = useNow();
   const live = new Map(buddies.map((b) => [b.key, b]));
   const people = [...members.values()].sort((a, b) => {
     const rank = (id: string) => (id === session.user.id ? 0 : live.get(id)?.status === "studying" ? 1 : live.has(id) ? 2 : 3);
-    return rank(a.id) - rank(b.id) || (a.display_name ?? "").localeCompare(b.display_name ?? "");
+    // offline friends: most recently seen first
+    return rank(a.id) - rank(b.id) || (rank(a.id) === 3 ? (b.last_seen ?? "").localeCompare(a.last_seen ?? "") : 0) || (a.display_name ?? "").localeCompare(b.display_name ?? "");
   });
   // Newest first, each item once even if it was shared more than once.
   const seenCards = new Set<string>();
@@ -857,7 +861,7 @@ function SquadPanel({ msgs }: { msgs: Message[] }) {
         <ul className="mt-3 space-y-3">
           {people.map((p) => {
             const b = live.get(p.id) ?? (p.id === session.user.id ? { status: "online" as const, subject: "" } : undefined);
-            const status = !b ? "Offline" : b.status === "studying" ? b.subject || "Studying" : b.status === "break" ? "On a break" : b.status === "idle" ? "Sleeping" : "Online";
+            const status = !b ? (p.last_seen ? `Last seen ${agoText(p.last_seen, now)}` : "Offline") : b.status === "studying" ? b.subject || "Studying" : b.status === "break" ? "On a break" : b.status === "idle" ? "Sleeping" : "Online";
             return (
               <li key={p.id} className="flex items-center gap-3">
                 <div className="relative">
@@ -870,7 +874,7 @@ function SquadPanel({ msgs }: { msgs: Message[] }) {
                 </div>
                 <div className="min-w-0">
                   <p className="truncate text-sm font-bold">{p.display_name || "Friend"}{p.id === session.user.id && <span className="font-semibold text-muted"> (you)</span>}</p>
-                  <p className={`flex items-center gap-1 truncate text-xs ${b?.status === "studying" ? "font-semibold text-accent-ink" : "text-muted"}`}>
+                  <p title={!b && p.last_seen ? fullTime(p.last_seen) : undefined} className={`flex items-center gap-1 truncate text-xs ${b?.status === "studying" ? "font-semibold text-accent-ink" : "text-muted"}`}>
                     {b?.status === "studying" && <Icon name="book" size={12} />}
                     {b?.status === "break" && <Icon name="coffee" size={12} />}
                     {status}

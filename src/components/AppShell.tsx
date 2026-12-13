@@ -10,7 +10,7 @@ import { Mascot } from "@/components/Mascot";
 import { ModeToggle } from "@/components/ThemePicker";
 import { Tour } from "@/components/Tour";
 import { useSession } from "@/lib/auth";
-import { noteMemberIds } from "@/lib/data";
+import { markSeen, noteMemberIds } from "@/lib/data";
 import { AWAY_AFTER, type Buddy, type MyStatus, TIMER_EVENT, readMyStatus } from "@/lib/presence";
 import { registerSW } from "@/lib/push";
 import { supabase } from "@/lib/supabase";
@@ -232,6 +232,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     let lastInput = Date.now();
     let badChecks = 0;
     let rebuilding = false;
+    let seenAt = 0;
+
+    // "Last seen": while you're here, save the time about once a minute (the server ignores extra calls).
+    const seen = (force = false) => {
+      if (!force && Date.now() - seenAt < 60_000) return;
+      seenAt = Date.now();
+      markSeen();
+    };
 
     const status = () => readMyStatus(document.visibilityState === "hidden" || Date.now() - lastInput > AWAY_AFTER);
     const push = (force = false) => {
@@ -263,6 +271,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           badChecks = 0;
           last = ""; // a re-join starts with an empty presence on the server: always track again
           push(true);
+          seen(true);
         } else {
           joined = false;
         }
@@ -292,7 +301,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (st === "joined" || st === "joining") badChecks = 0;
       else badChecks++;
       if (st === "closed" || badChecks >= 3) rebuild();
-      else push();
+      else {
+        push();
+        if (joined) seen();
+      }
     };
 
     connect();
@@ -303,7 +315,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (wasAway) push();
     };
     const onVisible = () => {
-      if (document.visibilityState !== "visible") return push();
+      if (document.visibilityState !== "visible") {
+        seen(true); // leaving: this is likely the last time friends see you
+        return push();
+      }
       lastInput = Date.now();
       // back from the background: check the socket right away instead of waiting for the next tick
       supabase.realtime.connect();

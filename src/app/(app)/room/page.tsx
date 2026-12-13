@@ -6,9 +6,9 @@ import { useMe } from "@/components/AppShell";
 import { CritterFace, isCritter } from "@/components/Critters";
 import { FocusWall } from "@/components/FocusWall";
 import { Icon } from "@/components/Icon";
-import { useLeaderboard } from "@/lib/data";
-import type { Status } from "@/lib/presence";
-import { fmtMinutes, startOfDay } from "@/lib/time";
+import { useLeaderboard, useMembers } from "@/lib/data";
+import { type Status, useNow } from "@/lib/presence";
+import { agoText, fmtMinutes, fullTime, startOfDay } from "@/lib/time";
 
 type Tile = {
   id: string;
@@ -20,6 +20,7 @@ type Tile = {
   subject: string;
   endAt: number | null;
   today: number;
+  lastSeen: string | null;
 };
 
 const ORDER: Record<Tile["state"], number> = { studying: 0, break: 1, online: 2, idle: 3, offline: 4 };
@@ -48,10 +49,10 @@ function Face({ t, size }: { t: Tile; size: number }) {
   );
 }
 
-function CallTile({ t, me }: { t: Tile; me: boolean }) {
+function CallTile({ t, me, now }: { t: Tile; me: boolean; now: number }) {
   const tint = t.accent || "var(--accent)";
   const label =
-    t.state === "studying" ? (t.subject ? `Studying ${t.subject}` : "Studying") : t.state === "break" ? "On a break" : t.state === "online" ? "Online" : t.state === "idle" ? "Sleeping on call" : "Offline";
+    t.state === "studying" ? (t.subject ? `Studying ${t.subject}` : "Studying") : t.state === "break" ? "On a break" : t.state === "online" ? "Online" : t.state === "idle" ? "Sleeping on call" : t.lastSeen ? `Last seen ${agoText(t.lastSeen, now)}` : "Offline";
 
   return (
     <div
@@ -96,7 +97,7 @@ function CallTile({ t, me }: { t: Tile; me: boolean }) {
       </div>
 
       <p className="mt-4 max-w-full truncate font-display text-lg font-bold">{t.name}</p>
-      <p className="max-w-full truncate text-sm font-semibold" style={{ color: t.state === "studying" || t.state === "online" ? tint : "var(--muted)" }}>{label}</p>
+      <p title={t.state === "offline" && t.lastSeen ? fullTime(t.lastSeen) : undefined} className="max-w-full truncate text-sm font-semibold" style={{ color: t.state === "studying" || t.state === "online" ? tint : "var(--muted)" }}>{label}</p>
       <p className="mt-1 text-xs text-muted">
         {t.endAt && (t.state === "studying" || t.state === "break") ? <Countdown endAt={t.endAt} /> : <>Today {fmtMinutes(t.today)}</>}
       </p>
@@ -108,6 +109,8 @@ export default function CallPage() {
   const { session, profile, name, buddies } = useMe();
   const today = useMemo(() => startOfDay(), []);
   const { rows } = useLeaderboard(today);
+  const members = useMembers();
+  const now = useNow();
   const me = session.user.id;
 
   const tiles = useMemo(() => {
@@ -124,15 +127,16 @@ export default function CallPage() {
         subject: b?.subject ?? "",
         endAt: b?.endAt ?? null,
         today: r.minutes,
+        lastSeen: members.get(r.user_id)?.last_seen ?? null,
       };
     });
     // you, even before the leaderboard loads
     if (!list.some((t) => t.id === me)) {
       const b = online.get(me);
-      list.push({ id: me, name, avatar: profile.avatar_url, emoji: profile.avatar_emoji, accent: profile.accent, state: b?.status ?? "online", subject: b?.subject ?? "", endAt: b?.endAt ?? null, today: 0 });
+      list.push({ id: me, name, avatar: profile.avatar_url, emoji: profile.avatar_emoji, accent: profile.accent, state: b?.status ?? "online", subject: b?.subject ?? "", endAt: b?.endAt ?? null, today: 0, lastSeen: null });
     }
-    return list.sort((a, b) => (a.id === me ? -1 : b.id === me ? 1 : ORDER[a.state] - ORDER[b.state] || b.today - a.today));
-  }, [rows, buddies, me, name, profile]);
+    return list.sort((a, b) => (a.id === me ? -1 : b.id === me ? 1 : ORDER[a.state] - ORDER[b.state] || b.today - a.today || (b.lastSeen ?? "").localeCompare(a.lastSeen ?? "")));
+  }, [rows, buddies, me, name, profile, members]);
 
   const count = (s: Tile["state"]) => tiles.filter((t) => t.state === s).length;
   const mine = tiles.find((t) => t.id === me);
@@ -161,7 +165,7 @@ export default function CallPage() {
 
       <section className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
         {tiles.map((t) => (
-          <CallTile key={t.id} t={t} me={t.id === me} />
+          <CallTile key={t.id} t={t} me={t.id === me} now={now} />
         ))}
       </section>
 

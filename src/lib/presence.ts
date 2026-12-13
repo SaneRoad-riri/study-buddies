@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useState } from "react";
+
 /** online = site open, no timer running. idle = site open but hidden or untouched for a while (shown as sleeping). */
 export type Status = "studying" | "break" | "online" | "idle";
 export type MyStatus = { status: Status; subject: string; endAt: number | null };
@@ -25,4 +27,14 @@ export function readMyStatus(away = false): MyStatus {
       return { status: t.phase === "focus" ? "studying" : "break", subject: t.phase === "focus" ? t.subject || "" : "", endAt: t.endAt };
   } catch {}
   return { status: away ? "idle" : "online", subject: "", endAt: null };
+}
+
+/** The current time, ticking every `every` ms, for labels like "Last seen 5m ago". */
+export function useNow(every = 30_000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), every);
+    return () => clearInterval(id);
+  }, [every]);
+  return now;
 }
