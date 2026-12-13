@@ -212,7 +212,7 @@ export default function TimerPage() {
               <circle cx="140" cy="140" r={R} fill="none" stroke="var(--accent)" strokeWidth="18" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - pct)} style={{ transition: "stroke-dashoffset .3s linear" }} />
             </svg>
             <div className="text-center">
-              <div className={running ? "floaty" : ""}><Mascot size={56} mood={phase === "focus" ? (running ? "happy" : "wow") : "sleepy"} /></div>
+              <div className={`mx-auto w-fit ${running ? "floaty" : ""}`}><Mascot size={56} mood={phase === "focus" ? (running ? "happy" : "wow") : "sleepy"} /></div>
               <p className="font-display text-6xl font-bold tabular-nums">{mm}:{ss}</p>
               <p className="text-sm font-bold text-muted">{LABEL[phase]} · round {(round % 4) + 1} of 4</p>
             </div>
