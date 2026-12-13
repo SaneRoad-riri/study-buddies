@@ -107,7 +107,7 @@ export function SoundPanel() {
       <div>
         <p className="text-xs font-bold tracking-widest text-muted">MUSIC</p>
         {TRACKS.length === 0 ? (
-          <p className="mt-2 rounded-2xl bg-softer p-3 text-xs text-muted">Lo-fi music is coming soon.</p>
+          <p className="mt-2 rounded-2xl bg-softer p-3 text-xs text-muted">No squad music here yet. The admin adds songs in Squad theme, and you can turn squad music off for this device in Profile.</p>
         ) : (
           <>
             <div className="mt-2 flex items-center gap-2">
