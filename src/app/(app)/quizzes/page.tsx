@@ -331,7 +331,7 @@ export default function QuizzesPage() {
                   </div>
                   <button onClick={() => take(z)} disabled={!n} className="btn btn-primary mt-4 py-2 disabled:opacity-50"><Icon name="play" size={16} /> {best ? "Try again" : "Take quiz"}</button>
                   <div className="mt-3 flex items-center justify-end gap-3 text-xs font-bold text-muted">
-                    <ShareButton small up className="mr-auto" card={{ kind: "quiz", id: z.id, title: z.title, sub: [z.subject, `${n} question${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ") }} />
+                    <ShareButton small className="mr-auto" card={{ kind: "quiz", id: z.id, title: z.title, sub: [z.subject, `${n} question${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ") }} />
                     {z.owner_id === session.user.id &&
                       (confirmDel === z.id ? (
                         <>
