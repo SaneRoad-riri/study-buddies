@@ -1,16 +1,16 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import type { Session } from "@supabase/supabase-js";
+import type { RealtimeChannel, Session } from "@supabase/supabase-js";
 import { CritterFace, isCritter } from "@/components/Critters";
 import { Icon, type IconName } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { ModeToggle } from "@/components/ThemePicker";
 import { Tour } from "@/components/Tour";
 import { useSession } from "@/lib/auth";
-import { type Buddy, TIMER_EVENT, readMyStatus } from "@/lib/presence";
+import { AWAY_AFTER, type Buddy, type MyStatus, TIMER_EVENT, readMyStatus } from "@/lib/presence";
 import { registerSW } from "@/lib/push";
 import { supabase } from "@/lib/supabase";
 import { useUnread } from "@/lib/unread";
@@ -207,45 +207,137 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(t);
   }, [accent, userId, profile?.member]);
 
-  // Tell the squad what you're doing (studying, on a break or idle) while the site is open.
+  // Tell the squad what you're doing (studying, on a break, online or sleeping) while the site is open.
+  // The channel lives as long as the app is open. Phones (iOS Safari above all) kill the socket when the
+  // tab is in the background or the screen locks, and the server forgets you then, so every time the
+  // channel joins again we track again, and if it ends up closed we build a fresh one.
   const isMember = !!profile?.member;
-  const pName = profile?.display_name;
-  const pAvatar = profile?.avatar_url;
-  const pEmoji = profile?.avatar_emoji;
-  const pAccent = profile?.accent;
+  const pName = profile?.display_name || "Friend";
+  const pAvatar = profile?.avatar_url ?? null;
+  const pEmoji = profile?.avatar_emoji ?? null;
+  const pAccent = profile?.accent ?? null;
+  const meInfo = useRef({ name: pName, avatar: pAvatar, emoji: pEmoji, accent: pAccent });
+  const pushRef = useRef<(force?: boolean) => void>(() => {});
+  const [myStatus, setMyStatus] = useState<MyStatus>({ status: "online", subject: "", endAt: null });
   useEffect(() => {
     if (!userId || !isMember) return;
-    const ch = supabase.channel("squad", { config: { presence: { key: userId } } });
-    let last = "";
+    let alive = true;
+    let ch: RealtimeChannel | null = null;
     let joined = false;
-    const push = () => {
-      if (!joined) return;
-      const me = { name: pName || "Friend", avatar: pAvatar ?? null, emoji: pEmoji ?? null, accent: pAccent ?? null, ...readMyStatus() };
+    let last = "";
+    let lastInput = Date.now();
+    let badChecks = 0;
+    let rebuilding = false;
+
+    const status = () => readMyStatus(document.visibilityState === "hidden" || Date.now() - lastInput > AWAY_AFTER);
+    const push = (force = false) => {
+      const st = status();
+      setMyStatus((prev) => (prev.status === st.status && prev.subject === st.subject && prev.endAt === st.endAt ? prev : st));
+      if (!ch || !joined) return;
+      const me = { ...meInfo.current, ...st };
       const key = JSON.stringify(me);
-      if (key === last) return;
+      if (key === last && !force) return;
       last = key;
-      ch.track(me);
+      ch.track(me).then((r) => {
+        if (r !== "ok") last = ""; // try again on the next tick
+      });
     };
-    ch.on("presence", { event: "sync" }, () => {
-      const state = ch.presenceState<Omit<Buddy, "key">>();
-      setBuddies(Object.entries(state).map(([key, metas]) => ({ key, ...metas[metas.length - 1] })));
-    }).subscribe((status) => {
-      if (status === "SUBSCRIBED") {
-        joined = true;
-        push();
+    pushRef.current = push;
+
+    const connect = () => {
+      const c = supabase.channel("squad", { config: { presence: { key: userId } } });
+      ch = c;
+      joined = false;
+      c.on("presence", { event: "sync" }, () => {
+        const state = c.presenceState<Omit<Buddy, "key">>();
+        setBuddies(Object.entries(state).map(([key, metas]) => ({ key, ...metas[metas.length - 1] })));
+      }).subscribe((s) => {
+        if (!alive || ch !== c) return;
+        if (s === "SUBSCRIBED") {
+          joined = true;
+          badChecks = 0;
+          last = ""; // a re-join starts with an empty presence on the server: always track again
+          push(true);
+        } else {
+          joined = false;
+        }
+      });
+    };
+
+    // A closed channel never comes back by itself; an errored one retries, but give up on it after ~15s.
+    const rebuild = async () => {
+      if (rebuilding || !ch) return;
+      rebuilding = true;
+      const old = ch;
+      ch = null;
+      joined = false;
+      await Promise.race([supabase.removeChannel(old), new Promise((r) => setTimeout(r, 3000))]);
+      rebuilding = false;
+      // supabase hands back an existing channel with the same name, so wait until the old one is gone
+      if (supabase.getChannels().includes(old)) {
+        ch = old;
+        badChecks = 0;
+        return;
       }
-    });
+      if (alive) connect();
+    };
+    const check = () => {
+      if (!ch || rebuilding) return;
+      const st = ch.state as string;
+      if (st === "joined" || st === "joining") badChecks = 0;
+      else badChecks++;
+      if (st === "closed" || badChecks >= 3) rebuild();
+      else push();
+    };
+
+    connect();
     const onChange = () => push();
+    const onInput = () => {
+      const wasAway = Date.now() - lastInput > AWAY_AFTER;
+      lastInput = Date.now();
+      if (wasAway) push();
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return push();
+      lastInput = Date.now();
+      // back from the background: check the socket right away instead of waiting for the next tick
+      supabase.realtime.connect();
+      check();
+      push(true);
+    };
     window.addEventListener(TIMER_EVENT, onChange);
     window.addEventListener("storage", onChange);
-    const poll = setInterval(push, 5000); // catches a round ending while you're on another page
+    window.addEventListener("pointerdown", onInput, { passive: true });
+    window.addEventListener("keydown", onInput);
+    window.addEventListener("online", onVisible);
+    window.addEventListener("pageshow", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    const poll = setInterval(check, 5000); // also catches a round ending while you're on another page
     return () => {
+      alive = false;
       clearInterval(poll);
       window.removeEventListener(TIMER_EVENT, onChange);
       window.removeEventListener("storage", onChange);
-      supabase.removeChannel(ch);
+      window.removeEventListener("pointerdown", onInput);
+      window.removeEventListener("keydown", onInput);
+      window.removeEventListener("online", onVisible);
+      window.removeEventListener("pageshow", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+      if (ch) supabase.removeChannel(ch);
     };
-  }, [userId, isMember, pName, pAvatar, pEmoji, pAccent]);
+  }, [userId, isMember]);
+
+  // Name, photo or color changed: tell the squad without rebuilding the channel.
+  useEffect(() => {
+    meInfo.current = { name: pName, avatar: pAvatar, emoji: pEmoji, accent: pAccent };
+    pushRef.current();
+  }, [pName, pAvatar, pEmoji, pAccent]);
+
+  // You always see yourself, even while the connection is coming back.
+  const everyone = useMemo(() => {
+    if (!userId || !isMember || buddies.some((b) => b.key === userId)) return buddies;
+    return [...buddies, { key: userId, name: pName, avatar: pAvatar, emoji: pEmoji, accent: pAccent, ...myStatus }];
+  }, [buddies, userId, isMember, pName, pAvatar, pEmoji, pAccent, myStatus]);
 
   if (loading || !session || !profile) {
     return (
@@ -280,7 +372,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const name = profile.display_name || session.user.email?.split("@")[0] || "friend";
 
   return (
-    <Ctx.Provider value={{ session, profile, name, reloadProfile, buddies }}>
+    <Ctx.Provider value={{ session, profile, name, reloadProfile, buddies: everyone }}>
       <div className="flex min-h-screen">
         <aside
           className={`sticky top-0 hidden h-screen shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r-[1.5px] border-line bg-surface transition-[width] duration-200 md:flex ${mini ? "w-[84px] px-3 py-5" : "w-64 p-5"}`}

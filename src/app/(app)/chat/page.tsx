@@ -854,15 +854,15 @@ function SquadPanel({ msgs }: { msgs: Message[] }) {
         <p className="font-display text-lg font-bold">Squad</p>
         <ul className="mt-3 space-y-3">
           {people.map((p) => {
-            const b = live.get(p.id) ?? (p.id === session.user.id ? { status: "idle" as const, subject: "" } : undefined);
-            const status = !b ? "Offline" : b.status === "studying" ? b.subject || "Studying" : b.status === "break" ? "On a break" : "Online";
+            const b = live.get(p.id) ?? (p.id === session.user.id ? { status: "online" as const, subject: "" } : undefined);
+            const status = !b ? "Offline" : b.status === "studying" ? b.subject || "Studying" : b.status === "break" ? "On a break" : b.status === "idle" ? "Sleeping" : "Online";
             return (
               <li key={p.id} className="flex items-center gap-3">
                 <div className="relative">
                   <Avatar name={p.display_name || "?"} url={p.avatar_url} emoji={p.avatar_emoji} accent={p.accent} size={34} />
                   <span
                     className={`absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-surface ${
-                      !b ? "bg-line" : b.status === "studying" ? "bg-accent" : b.status === "break" ? "bg-amber-400" : "bg-emerald-400"
+                      !b ? "bg-line" : b.status === "studying" ? "bg-accent" : b.status === "break" ? "bg-amber-400" : b.status === "idle" ? "bg-soft" : "bg-emerald-400"
                     }`}
                   />
                 </div>
