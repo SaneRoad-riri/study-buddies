@@ -7,6 +7,7 @@ import { Icon } from "@/components/Icon";
 import { ShareButton, useOpenParam } from "@/components/Share";
 import { AiBox, SubjectPicker, Empty, Field, Loading, Modal, PageHeader, ScopeToggle, SearchBox, SubjectTag, timeAgo } from "@/components/ui";
 import { aiGenerate, saveDraft } from "@/lib/ai";
+import { createQuiz } from "@/lib/study";
 import { useMembers } from "@/lib/data";
 import { ensureSubject, useScope, useSubjects } from "@/lib/subjects";
 import { supabase } from "@/lib/supabase";
@@ -208,9 +209,16 @@ function StudyFromNote({ note }: { note: Note }) {
         const f = await storedFileText(note.file_path, note.file_name!);
         text += "\n\n" + f.text;
       }
-      const r = kind === "flashcards" ? await aiGenerate("flashcards", text, 12) : await aiGenerate("quiz", text, 8);
+      if (kind === "quiz") {
+        // one tap: write the quiz, save it for the squad, and start it
+        const r = await aiGenerate("quiz", text, 8);
+        const id = await createQuiz(r.title || note.title, note.subject, r.questions);
+        router.push(`/quizzes?open=${id}`);
+        return;
+      }
+      const r = await aiGenerate("flashcards", text, 12);
       saveDraft(kind, { ...r, title: r.title || note.title }, note.subject);
-      router.push(kind === "flashcards" ? "/flashcards" : "/quizzes");
+      router.push("/flashcards");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
       setBusy("");
@@ -220,10 +228,12 @@ function StudyFromNote({ note }: { note: Note }) {
     <div className="mt-6 rounded-2xl bg-softer p-4">
       <p className="flex items-center gap-1.5 text-sm font-bold text-accent-ink"><Icon name="sparkle" size={16} /> Study this note with AI</p>
       <div className="mt-3 flex flex-wrap gap-2">
+        <button onClick={() => make("quiz")} disabled={!!busy} className="btn btn-primary py-2 disabled:opacity-50"><Icon name="quiz" size={16} /> {busy === "quiz" ? "Writing your quiz..." : "Turn into a quiz"}</button>
         <button onClick={() => make("flashcards")} disabled={!!busy} className="btn btn-ghost bg-surface py-2 disabled:opacity-50"><Icon name="cards" size={16} /> {busy === "flashcards" ? "Making cards..." : "Make flashcards"}</button>
-        <button onClick={() => make("quiz")} disabled={!!busy} className="btn btn-ghost bg-surface py-2 disabled:opacity-50"><Icon name="quiz" size={16} /> {busy === "quiz" ? "Writing quiz..." : "Make a quiz"}</button>
       </div>
-      <p className="mt-2 text-xs text-muted">Uses the note{note.file_path && isReadable(note.file_name) ? " and the attached file" : ""}. You can edit everything before saving.</p>
+      <p className="mt-2 text-xs text-muted">
+        Uses the note{note.file_path && isReadable(note.file_name) ? " and the attached file" : ""}. The quiz is saved for the squad and starts right away (you can edit it later from Quizzes). Flashcards open in the editor first.
+      </p>
       {error && <p className="mt-2 rounded-xl bg-peach p-2.5 text-sm font-semibold">{error}</p>}
     </div>
   );

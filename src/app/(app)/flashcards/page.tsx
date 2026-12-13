@@ -7,34 +7,100 @@ import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { AiBox, SubjectPicker, Empty, Field, Loading, Modal, PageHeader, ScopeToggle, SearchBox, SubjectTag } from "@/components/ui";
 import { type AiCards, aiGenerate, takeDraft } from "@/lib/ai";
+import { FocusShell, Choice, Key, useKeys } from "@/components/StudyFocus";
 import { useMembers } from "@/lib/data";
+import { type SplitId, SPLITS, parseCardList, shuffle } from "@/lib/study";
 import { ensureSubject, useScope, useSubjects } from "@/lib/subjects";
 import { supabase } from "@/lib/supabase";
 
-type Deck = { id: number; owner_id: string; title: string; subject: string | null; created_at: string; cards: { count: number }[]; draft?: { front: string; back: string }[] };
+type Deck = { id: number; owner_id: string; title: string; subject: string | null; created_at: string; cards: { count: number }[]; draft?: { front: string; back: string }[]; paste?: boolean };
 type Card = { id?: number; front: string; back: string };
-
-const shuffle = <T,>(a: T[]) => {
-  const b = [...a];
-  for (let i = b.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [b[i], b[j]] = [b[j], b[i]];
-  }
-  return b;
-};
 
 async function loadCards(deckId: number) {
   const { data } = await supabase.from("cards").select("id, front, back").eq("deck_id", deckId).order("position");
   return (data as Card[]) ?? [];
 }
 
+/* ---------- paste a list of cards ---------- */
+const PASTE_EXAMPLE = "Mitochondria - powerhouse of the cell\nRibosome - makes proteins\nNucleus - holds the DNA";
+
+function PasteImport({ onAdd, onClose }: { onAdd: (rows: Card[]) => void; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const [how, setHow] = useState<SplitId>("auto");
+  const [swap, setSwap] = useState(false);
+  const parsed = useMemo(() => parseCardList(text, how, swap), [text, how, swap]);
+  const usedLabel = SPLITS.find((x) => x.id === parsed.used)?.label.replace(/\s+/g, " ");
+  const n = parsed.cards.length;
+
+  return (
+    <div className="rounded-2xl bg-softer p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="font-display text-lg font-bold">Paste a list</p>
+          <p className="text-sm text-muted">One card per line, like <code className="rounded bg-surface px-1">term - definition</code>. Dashes, colons, tabs from a spreadsheet, = and -&gt; all work. Bullets and numbers are cleaned up.</p>
+        </div>
+        <button type="button" onClick={onClose} className="grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-soft" aria-label="Close paste"><Icon name="close" size={15} /></button>
+      </div>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} className="input mt-3 font-mono text-sm" placeholder={PASTE_EXAMPLE} autoFocus />
+
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <span className="mr-1 text-xs font-bold text-muted">Split on</span>
+        {SPLITS.map((x) => (
+          <button key={x.id} type="button" onClick={() => setHow(x.id)} className={`whitespace-pre rounded-full px-2.5 py-1 text-xs font-bold ${how === x.id ? "bg-accent text-white" : "bg-surface text-accent-ink"}`}>
+            {x.id === "auto" && how === "auto" && text.trim() ? `Auto (${usedLabel})` : x.label}
+          </button>
+        ))}
+        <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs font-bold">
+          <input type="checkbox" checked={swap} onChange={(e) => setSwap(e.target.checked)} className="accent-[var(--accent)]" /> Swap sides
+        </label>
+      </div>
+
+      {text.trim() && (
+        <div className="mt-3">
+          <p className="text-sm font-bold">
+            Preview · {n} card{n === 1 ? "" : "s"}
+            {parsed.skipped.length > 0 && <span className="ml-2 rounded-full bg-peach px-2 py-0.5 text-xs text-ink">{parsed.skipped.length} line{parsed.skipped.length === 1 ? "" : "s"} skipped</span>}
+          </p>
+          {n > 0 && (
+            <div className="mt-2 max-h-64 overflow-y-auto rounded-xl border-[1.5px] border-line bg-surface">
+              <table className="w-full text-left text-sm">
+                <thead className="sticky top-0 bg-surface-2 text-xs text-muted">
+                  <tr><th className="w-8 px-3 py-1.5"></th><th className="px-3 py-1.5">Front</th><th className="px-3 py-1.5">Back</th></tr>
+                </thead>
+                <tbody>
+                  {parsed.cards.slice(0, 200).map((c, i) => (
+                    <tr key={i} className="border-t border-line align-top">
+                      <td className="px-3 py-1.5 text-xs font-bold text-muted">{i + 1}</td>
+                      <td className="px-3 py-1.5 font-semibold">{c.front}</td>
+                      <td className="px-3 py-1.5">{c.back}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {parsed.skipped.length > 0 && (
+            <p className="mt-2 text-xs text-muted">
+              Skipped (no separator found): {parsed.skipped.slice(0, 3).map((l) => `"${l.length > 40 ? l.slice(0, 40) + "..." : l}"`).join(", ")}
+              {parsed.skipped.length > 3 ? ` and ${parsed.skipped.length - 3} more` : ""}. Try another option in Split on.
+            </p>
+          )}
+        </div>
+      )}
+      <button type="button" disabled={!n} onClick={() => onAdd(parsed.cards)} className="btn btn-primary mt-3 py-2 disabled:opacity-50">
+        <Icon name="plus" size={16} /> Add {n || ""} card{n === 1 ? "" : "s"}
+      </button>
+    </div>
+  );
+}
+
 /* ---------- editor ---------- */
 function DeckEditor({ deck, onDone, onClose }: { deck: Partial<Deck>; onDone: () => void; onClose: () => void }) {
   const [title, setTitle] = useState(deck.title ?? "");
   const [subject, setSubject] = useState(deck.subject ?? "");
-  const [cards, setCards] = useState<Card[]>(deck.draft?.length ? deck.draft : [{ front: "", back: "" }, { front: "", back: "" }]);
+  const [cards, setCards] = useState<Card[]>(deck.draft?.length ? deck.draft : deck.paste ? [] : [{ front: "", back: "" }, { front: "", back: "" }]);
   const [ai, setAi] = useState(false);
-  const [paste, setPaste] = useState<string | null>(null);
+  const [paste, setPaste] = useState(!!deck.paste);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -44,15 +110,10 @@ function DeckEditor({ deck, onDone, onClose }: { deck: Partial<Deck>; onDone: ()
 
   const set = (i: number, k: "front" | "back", v: string) => setCards((cs) => cs.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
 
-  function importPaste() {
-    const rows = (paste ?? "")
-      .split("\n")
-      .map((l) => l.split(/\t| - | – | : /))
-      .filter((p) => p.length >= 2 && p[0].trim() && p.slice(1).join(" - ").trim())
-      .map((p) => ({ front: p[0].trim(), back: p.slice(1).join(" - ").trim() }));
-    if (!rows.length) return setError("Couldn't find any cards. Put one per line like: term - definition");
+  const hasCards = cards.some((c) => c.front.trim() || c.back.trim());
+  function addPasted(rows: Card[]) {
     setCards((cs) => [...cs.filter((c) => c.front.trim() || c.back.trim()), ...rows]);
-    setPaste(null);
+    setPaste(false);
     setError("");
   }
 
@@ -93,6 +154,8 @@ function DeckEditor({ deck, onDone, onClose }: { deck: Partial<Deck>; onDone: ()
         </Field>
       </div>
 
+      {paste && !hasCards && <PasteImport onAdd={addPasted} onClose={() => setPaste(false)} />}
+
       <div className="space-y-3">
         {cards.map((c, i) => (
           <div key={i} className="flex gap-2 rounded-2xl bg-surface-2 p-3">
@@ -110,7 +173,7 @@ function DeckEditor({ deck, onDone, onClose }: { deck: Partial<Deck>; onDone: ()
 
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => setCards((cs) => [...cs, { front: "", back: "" }])} className="btn btn-ghost py-2">+ Add card</button>
-        <button type="button" onClick={() => setPaste(paste === null ? "" : null)} className="btn btn-ghost py-2"><Icon name="copy" size={16} /> Paste a list</button>
+        <button type="button" onClick={() => setPaste((p) => !p)} className="btn btn-ghost py-2"><Icon name="copy" size={16} /> Paste a list</button>
         <button type="button" onClick={() => setAi((a) => !a)} className="btn btn-ghost py-2"><Icon name="sparkle" size={16} /> Make cards with AI</button>
       </div>
       {ai && (
@@ -127,13 +190,7 @@ function DeckEditor({ deck, onDone, onClose }: { deck: Partial<Deck>; onDone: ()
           }}
         />
       )}
-      {paste !== null && (
-        <div className="rounded-2xl bg-softer p-4">
-          <p className="text-sm font-semibold">One card per line: <code>term - definition</code> (tabs from a spreadsheet work too).</p>
-          <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={5} className="input mt-2" placeholder={"Mitochondria - powerhouse of the cell\nRibosome - makes proteins"} />
-          <button type="button" onClick={importPaste} className="btn btn-primary mt-2 py-2">Add these cards</button>
-        </div>
-      )}
+      {paste && hasCards && <PasteImport onAdd={addPasted} onClose={() => setPaste(false)} />}
 
       {error && <p className="rounded-2xl bg-peach p-3 text-sm font-semibold">{error}</p>}
       <div className="flex justify-end gap-2 border-t-[1.5px] border-line pt-4">
@@ -174,22 +231,22 @@ function nextReviewLabel(reviews: Map<number, Review>, cards: Card[]) {
   return days <= 0 ? "later today" : days === 1 ? "tomorrow" : `in ${days} days`;
 }
 
-function Study({ cards: all, due, reviews: initial, practice: startPractice }: { cards: Card[]; due: Card[]; reviews: Map<number, Review>; practice: boolean }) {
+function Study({ title, cards: all, due, reviews: initial, practice: startPractice, onExit }: { title: string; cards: Card[]; due: Card[]; reviews: Map<number, Review>; practice: boolean; onExit: () => void }) {
   const { session } = useMe();
   const [reviews, setReviews] = useState(() => new Map(initial));
   const [practice, setPractice] = useState(startPractice || due.length === 0);
   const [queue, setQueue] = useState<Card[]>(() => (startPractice || due.length === 0 ? shuffle(all) : due));
-  const [total, setTotal] = useState(queue.length);
+  const [pos, setPos] = useState(0);
+  const [round, setRound] = useState(1);
   const [flipped, setFlipped] = useState(false);
-  const [knewFirst, setKnewFirst] = useState(0);
-  const [missed, setMissed] = useState<Set<number>>(() => new Set());
-  const done = queue.length === 0;
+  const [missed, setMissed] = useState<Card[]>([]); // "Didn't know" taps this round
+  const [everMissed, setEverMissed] = useState<Set<number>>(() => new Set());
+  const done = pos >= queue.length;
 
   function save(c: Card, ok: boolean) {
     if (practice || !c.id) return;
     const r = reviews.get(c.id);
-    const wasMissed = missed.has(c.id);
-    const box = ok ? (wasMissed ? 1 : Math.min((r?.box ?? 0) + 1, 5)) : 0;
+    const box = ok ? (everMissed.has(c.id) ? 1 : Math.min((r?.box ?? 0) + 1, 5)) : 0;
     const due_at = new Date(Date.now() + GAPS[box] * 86400000).toISOString();
     const row = { user_id: session.user.id, card_id: c.id, box, due_at, lapses: (r?.lapses ?? 0) + (ok ? 0 : 1), reviewed_at: new Date().toISOString() };
     setReviews((m) => new Map(m).set(c.id!, row));
@@ -197,102 +254,118 @@ function Study({ cards: all, due, reviews: initial, practice: startPractice }: {
   }
 
   function mark(ok: boolean) {
-    const [c, ...rest] = queue;
+    const c = queue[pos];
+    if (!c || !flipped) return;
     save(c, ok);
-    if (ok) {
-      if (!missed.has(c.id ?? -1)) setKnewFirst((n) => n + 1);
-      setQueue(rest);
-    } else {
-      // missed cards come back a few cards later until you get them
-      if (c.id) setMissed((m) => new Set(m).add(c.id!));
-      const at = Math.min(3, rest.length);
-      setQueue([...rest.slice(0, at), c, ...rest.slice(at)]);
+    if (!ok) {
+      setMissed((m) => [...m, c]);
+      if (c.id) setEverMissed((s) => new Set(s).add(c.id!));
     }
     setFlipped(false);
+    setPos(pos + 1);
   }
-  function restart(cards: Card[], asPractice: boolean) {
-    setMissed(new Set());
+  function startRound(cards: Card[], nextRound: number, asPractice: boolean) {
     setPractice(asPractice);
     setQueue(cards);
-    setTotal(cards.length);
-    setKnewFirst(0);
+    setPos(0);
+    setRound(nextRound);
+    setMissed([]);
     setFlipped(false);
+    if (nextRound === 1) setEverMissed(new Set());
   }
 
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (done || (e.target as HTMLElement)?.closest?.("input, textarea")) return;
-      if (e.key === " ") {
-        e.preventDefault();
-        setFlipped((f) => !f);
-      }
-      if (e.key === "ArrowRight" && flipped) mark(true);
-      if (e.key === "ArrowLeft" && flipped) mark(false);
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+  useKeys((e) => {
+    if (done) return;
+    if (e.key === " " || (e.key === "Enter" && !flipped)) {
+      e.preventDefault();
+      return setFlipped((f) => !f);
+    }
+    if (e.key === "1" || e.key === "ArrowLeft") return mark(false);
+    if (e.key === "2" || e.key === "ArrowRight") return mark(true);
   });
 
+  const label = `${round > 1 ? `Cards I missed · round ${round}` : practice ? "Practice" : "Review"}${done ? "" : ` · card ${pos + 1} of ${queue.length}`}`;
+
   if (done) {
+    const knew = queue.length - missed.length;
     const next = practice ? null : nextReviewLabel(reviews, all);
     return (
-      <div className="py-6 text-center">
-        <div className="mx-auto w-fit"><Mascot size={80} mood="wow" /></div>
-        <p className="mt-3 font-display text-2xl font-bold">{practice ? "Deck done!" : "All caught up!"}</p>
-        <p className="text-muted">
-          You got {knewFirst} of {total} on the first try.
-          {missed.size > 0 && !practice && " The ones you missed will come back sooner."}
-        </p>
-        {next && <p className="mt-1 text-sm font-semibold text-accent-ink">Next review {next}</p>}
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <button onClick={() => restart(shuffle(all), true)} className="btn btn-ghost"><Icon name="reset" size={17} /> Practice all {all.length} cards</button>
+      <FocusShell title={title} label={label} progress={1} onExit={onExit}>
+        <div className="pop-in py-6 text-center">
+          <div className={`mx-auto w-fit ${missed.length ? "" : "floaty"}`}><Mascot size={84} mood={missed.length ? "happy" : "wow"} /></div>
+          {missed.length > 0 ? (
+            <>
+              <p className="mt-3 font-display text-3xl font-bold">You knew {knew} of {queue.length}</p>
+              <p className="text-muted">{missed.length} card{missed.length === 1 ? "" : "s"} to go over again. Do just those now while they&apos;re fresh.</p>
+            </>
+          ) : (
+            <>
+              <p className="mt-3 font-display text-3xl font-bold">{round > 1 ? "Got them all!" : practice ? "Deck done!" : "All caught up!"}</p>
+              <p className="text-muted">{round > 1 ? "Every card you missed is now a card you know." : `You knew all ${queue.length} card${queue.length === 1 ? "" : "s"}.`}</p>
+            </>
+          )}
+          {next && <p className="mt-1 text-sm font-semibold text-accent-ink">Next review {next}</p>}
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            {missed.length > 0 && (
+              <button onClick={() => startRound(shuffle(missed), round + 1, practice)} className="btn btn-primary" autoFocus>
+                <Icon name="target" size={17} /> Only cards I missed ({missed.length})
+              </button>
+            )}
+            <button onClick={() => startRound(shuffle(all), 1, true)} className={`btn ${missed.length ? "btn-ghost bg-surface" : "btn-primary"}`}>
+              <Icon name="shuffle" size={17} /> Study again
+            </button>
+            <button onClick={onExit} className="btn btn-ghost bg-surface">Done</button>
+          </div>
+          {missed.length === 0 || <p className="mt-3 text-xs text-muted">Study again goes through all {all.length} cards in a new order.</p>}
         </div>
-      </div>
+      </FocusShell>
     );
   }
 
-  const c = queue[0];
+  const c = queue[pos];
   const r = c.id ? reviews.get(c.id) : undefined;
-  const progress = total ? (total - new Set(queue.map((x) => x.id)).size) / total : 0;
   return (
-    <div>
+    <FocusShell
+      title={title}
+      label={label}
+      progress={pos / queue.length}
+      onExit={onExit}
+      hint={<><Key>Space</Key> flip · <Key>1</Key> didn&apos;t know · <Key>2</Key> knew it · <Key>Esc</Key> leave</>}
+    >
       <div className="mb-3 flex items-center justify-between text-sm font-bold text-muted">
-        <span>{queue.length} left{practice ? " · practice" : ""}</span>
-        <span className="inline-flex items-center gap-1.5">
-          {!r ? (
-            <span className="rounded-full bg-mint px-2 py-0.5 text-xs">New</span>
-          ) : r.lapses >= 2 ? (
-            <span className="rounded-full bg-peach px-2 py-0.5 text-xs">Tricky one</span>
-          ) : (
-            <span className="rounded-full bg-softer px-2 py-0.5 text-xs">Level {r.box}</span>
-          )}
-        </span>
+        <span>{queue.length - pos} left{missed.length ? ` · ${missed.length} to review` : ""}</span>
+        {!r ? (
+          <span className="rounded-full bg-mint px-2.5 py-0.5 text-xs text-ink">New</span>
+        ) : r.lapses >= 2 ? (
+          <span className="rounded-full bg-peach px-2.5 py-0.5 text-xs text-ink">Tricky one</span>
+        ) : (
+          <span className="rounded-full bg-soft px-2.5 py-0.5 text-xs text-ink">Level {r.box}</span>
+        )}
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-softer"><div className="h-full bg-accent transition-all" style={{ width: `${progress * 100}%` }} /></div>
 
-      <button onClick={() => setFlipped((f) => !f)} className="relative mt-5 block h-64 w-full [perspective:1200px]" aria-label="Flip card">
+      <button key={`${round}-${pos}`} onClick={() => setFlipped((f) => !f)} className="pop-in relative block h-72 w-full [perspective:1200px] sm:h-80" aria-label="Flip card">
         <div className="relative size-full transition-transform duration-500 [transform-style:preserve-3d]" style={{ transform: flipped ? "rotateY(180deg)" : undefined }}>
-          <div className="card absolute inset-0 grid place-items-center overflow-y-auto p-6 [backface-visibility:hidden]">
-            <p className="whitespace-pre-wrap font-display text-2xl font-bold">{c.front}</p>
+          <div className="card absolute inset-0 grid place-items-center overflow-y-auto p-8 [backface-visibility:hidden]">
+            <p className="whitespace-pre-wrap font-display text-2xl font-bold sm:text-3xl">{c.front}</p>
             <span className="absolute bottom-3 text-xs font-bold text-muted">Tap to flip</span>
           </div>
-          <div className="card absolute inset-0 grid place-items-center overflow-y-auto bg-soft p-6 [backface-visibility:hidden] [transform:rotateY(180deg)]">
-            <p className="whitespace-pre-wrap text-lg font-semibold">{c.back}</p>
+          <div className="card absolute inset-0 grid place-items-center overflow-y-auto bg-soft p-8 [backface-visibility:hidden] [transform:rotateY(180deg)]">
+            <p className="whitespace-pre-wrap text-lg font-semibold sm:text-xl">{c.back}</p>
           </div>
         </div>
       </button>
 
       <div className={`mt-5 grid grid-cols-2 gap-3 transition ${flipped ? "" : "pointer-events-none opacity-40"}`}>
-        <button onClick={() => mark(false)} className="btn btn-ghost">Still learning</button>
-        <button onClick={() => mark(true)} className="btn btn-primary"><Icon name="check" size={18} /> I knew it</button>
+        <button onClick={() => mark(false)} className="btn btn-ghost bg-surface"><Icon name="close" size={17} /> Didn&apos;t know</button>
+        <button onClick={() => mark(true)} className="btn btn-primary"><Icon name="check" size={18} /> Knew it</button>
       </div>
-      <p className="mt-3 hidden text-center text-xs text-muted sm:block">Space to flip, arrow keys to answer</p>
-    </div>
+    </FocusShell>
   );
 }
 
 /* ---------- quick quiz made from the deck ---------- */
-function QuickQuiz({ cards }: { cards: Card[] }) {
+function QuickQuiz({ title, cards, onExit }: { title: string; cards: Card[]; onExit: () => void }) {
+  const [seed, setSeed] = useState(0);
   const qs = useMemo(
     () =>
       shuffle(cards).map((c) => ({
@@ -300,57 +373,70 @@ function QuickQuiz({ cards }: { cards: Card[] }) {
         answer: c.back,
         choices: shuffle([c.back, ...shuffle([...new Set(cards.filter((o) => o.back !== c.back).map((o) => o.back))]).slice(0, 3)]),
       })),
-    [cards],
+    [cards, seed], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const [i, setI] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [score, setScore] = useState(0);
-
-  if (i >= qs.length)
-    return (
-      <div className="py-6 text-center">
-        <div className="mx-auto w-fit"><Mascot size={80} mood={score / qs.length >= 0.7 ? "wow" : "happy"} /></div>
-        <p className="mt-3 font-display text-3xl font-bold">{score} / {qs.length}</p>
-        <p className="text-muted">{score === qs.length ? "Perfect score!" : score / qs.length >= 0.7 ? "Nice work!" : "Keep practicing, you got this."}</p>
-      </div>
-    );
+  const done = i >= qs.length;
   const q = qs[i];
+
+  function pick(ch: string) {
+    if (picked !== null || done) return;
+    setPicked(ch);
+    if (ch === q.answer) setScore((s) => s + 1);
+  }
+  function next() {
+    if (picked === null) return;
+    setPicked(null);
+    setI(i + 1);
+  }
+  useKeys((e) => {
+    if (done) return;
+    const n = Number(e.key);
+    if (n >= 1 && n <= q.choices.length) return pick(q.choices[n - 1]);
+    if (e.key === "Enter" || e.key === "ArrowRight") {
+      e.preventDefault();
+      next();
+    }
+  });
+
+  if (done)
+    return (
+      <FocusShell title={title} label="Quiz me" progress={1} onExit={onExit}>
+        <div className="pop-in py-6 text-center">
+          <div className="mx-auto w-fit"><Mascot size={80} mood={score / qs.length >= 0.7 ? "wow" : "happy"} /></div>
+          <p className="mt-3 font-display text-5xl font-bold">{score} / {qs.length}</p>
+          <p className="text-muted">{score === qs.length ? "Perfect score!" : score / qs.length >= 0.7 ? "Nice work!" : "Keep practicing, you got this."}</p>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            <button onClick={() => { setSeed((s) => s + 1); setI(0); setScore(0); }} className="btn btn-primary"><Icon name="shuffle" size={17} /> Take again</button>
+            <button onClick={onExit} className="btn btn-ghost bg-surface">Done</button>
+          </div>
+        </div>
+      </FocusShell>
+    );
   return (
-    <div>
-      <p className="text-sm font-bold text-muted">Question {i + 1} of {qs.length} · Score {score}</p>
-      <p className="mt-3 whitespace-pre-wrap font-display text-xl font-bold">{q.prompt}</p>
-      <div className="mt-5 space-y-2">
-        {q.choices.map((ch, k) => {
-          const state =
-            picked === null
-              ? "border-line bg-surface hover:border-accent"
-              : ch === q.answer
-                ? "border-[#3fb68b] bg-mint"
-                : ch === picked
-                  ? "border-red-400 bg-peach"
-                  : "border-line bg-surface opacity-60";
-          return (
-            <button
-              key={k}
-              disabled={picked !== null}
-              onClick={() => {
-                setPicked(ch);
-                if (ch === q.answer) setScore((s) => s + 1);
-              }}
-              className={`flex w-full items-start gap-3 rounded-2xl border-[1.5px] px-4 py-3 text-left font-semibold transition ${state}`}
-            >
-              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-softer text-sm font-bold text-accent-ink">{"ABCD"[k]}</span>
-              <span className="whitespace-pre-wrap">{ch}</span>
-            </button>
-          );
-        })}
+    <FocusShell
+      title={title}
+      label={`Quiz me · question ${i + 1} of ${qs.length} · score ${score}`}
+      progress={(i + (picked !== null ? 1 : 0)) / qs.length}
+      onExit={onExit}
+      hint={<><Key>1</Key>-<Key>{q.choices.length}</Key> answer · <Key>Enter</Key> next · <Key>Esc</Key> leave</>}
+    >
+      <div key={i} className="pop-in">
+        <p className="whitespace-pre-wrap font-display text-2xl font-bold sm:text-3xl">{q.prompt}</p>
+        <div className="mt-6 space-y-2.5">
+          {q.choices.map((ch, k) => (
+            <Choice key={k} n={k + 1} text={ch} disabled={picked !== null} onClick={() => pick(ch)} state={picked === null ? "idle" : ch === q.answer ? "right" : ch === picked ? "wrong" : "dim"} />
+          ))}
+        </div>
+        {picked !== null && (
+          <button onClick={next} className="btn btn-primary mt-5 w-full">
+            {i + 1 === qs.length ? "See my score" : "Next question"} <Icon name="arrowRight" size={18} />
+          </button>
+        )}
       </div>
-      {picked !== null && (
-        <button onClick={() => { setPicked(null); setI(i + 1); }} className="btn btn-primary mt-5 w-full">
-          {i + 1 === qs.length ? "See my score" : "Next question"} <Icon name="arrowRight" size={18} />
-        </button>
-      )}
-    </div>
+    </FocusShell>
   );
 }
 
@@ -414,7 +500,12 @@ export default function FlashcardsPage() {
       <PageHeader
         title="Flashcards"
         subtitle="Make decks, flip through them, or quiz yourself. Everyone can study every deck."
-        action={<button onClick={() => setEditing({})} className="btn btn-primary"><Icon name="cards" size={18} /> New deck</button>}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => setEditing({ paste: true })} className="btn btn-ghost"><Icon name="copy" size={18} /> Import a list</button>
+            <button onClick={() => setEditing({})} className="btn btn-primary"><Icon name="cards" size={18} /> New deck</button>
+          </div>
+        }
       />
 
       {decks === null ? (
@@ -477,9 +568,12 @@ export default function FlashcardsPage() {
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? "Edit deck" : "New deck"} wide>
         {editing && <DeckEditor deck={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
       </Modal>
-      <Modal open={!!open} onClose={() => { setOpen(null); load(); }} title={open ? `${open.deck.title}${open.mode === "quiz" ? " · Quiz" : ""}` : ""}>
-        {open && (open.mode === "quiz" ? <QuickQuiz cards={open.cards} /> : <Study cards={open.cards} due={open.due} reviews={open.reviews} practice={open.mode === "practice"} />)}
-      </Modal>
+      {open &&
+        (open.mode === "quiz" ? (
+          <QuickQuiz title={open.deck.title} cards={open.cards} onExit={() => { setOpen(null); load(); }} />
+        ) : (
+          <Study title={open.deck.title} cards={open.cards} due={open.due} reviews={open.reviews} practice={open.mode === "practice"} onExit={() => { setOpen(null); load(); }} />
+        ))}
     </div>
   );
 }
