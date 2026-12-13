@@ -10,6 +10,7 @@ import { aiGenerate, saveDraft } from "@/lib/ai";
 import { createQuiz } from "@/lib/study";
 import { useMembers } from "@/lib/data";
 import { ensureSubject, useScope, useSubjects } from "@/lib/subjects";
+import { fetchLinkedPdf, linkLabel, linkService, linkedPdfText, parseLink } from "@/lib/linkedPdf";
 import { supabase } from "@/lib/supabase";
 
 type Note = {
@@ -18,17 +19,18 @@ type Note = {
   title: string;
   subject: string | null;
   body: string;
+  /** Old uploads to the "notes" bucket. Still readable; new notes use file_url instead. */
   file_path: string | null;
   file_name: string | null;
+  /** Share link to a file kept elsewhere (Google Drive, OneDrive, Dropbox). */
+  file_url: string | null;
   created_at: string;
   updated_at: string;
 };
 
-const MAX_MB = 10;
-const ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx,.ppt,.pptx,.txt";
 const isReadable = (name: string | null | undefined) => !!name && /\.(pdf|txt)$/i.test(name);
 
-/** Text from a note's attached PDF/.txt (downloaded from storage). */
+/** Text from a note's old uploaded PDF/.txt (downloaded from storage). */
 async function storedFileText(path: string, name: string) {
   const { data, error } = await supabase.storage.from("notes").download(path);
   if (error || !data) throw new Error("Couldn't open the attached file.");
@@ -57,25 +59,74 @@ async function openFile(path: string) {
   else alert("Couldn't open the file: " + (error?.message ?? "unknown error"));
 }
 
+type LinkCheck =
+  | { state: "idle" }
+  | { state: "checking" }
+  | { state: "ok"; name: string; pages: number }
+  | { state: "bad"; msg: string };
+
+/** Reads the PDF behind a link a moment after it's pasted, so people know right away if the AI can read it. */
+function useLinkCheck(link: string): LinkCheck {
+  const [check, setCheck] = useState<LinkCheck>({ state: "idle" });
+  useEffect(() => {
+    const url = parseLink(link) ? link.trim() : "";
+    let live = true;
+    const t = setTimeout(async () => {
+      if (!url) return setCheck({ state: "idle" });
+      setCheck({ state: "checking" });
+      try {
+        const r = await linkedPdfText(url);
+        if (live) setCheck({ state: "ok", name: r.name, pages: r.pages });
+      } catch (e) {
+        if (live) setCheck({ state: "bad", msg: e instanceof Error ? e.message : "Couldn't read that link." });
+      }
+    }, url ? 500 : 0);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [link]);
+  return check;
+}
+
+/** A linked file in the note viewer. Opens the original share link. */
+function LinkedFile({ url, name }: { url: string; name: string | null }) {
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" className="mt-4 flex w-full items-center gap-3 rounded-2xl bg-softer px-4 py-3 text-left font-semibold hover:bg-soft">
+      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface text-accent-ink"><Icon name="link" size={18} /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{name || linkLabel(url)}</span>
+        <span className="block truncate text-xs font-semibold text-muted">{linkService(url) === "Link" ? parseLink(url)?.hostname : linkService(url)}</span>
+      </span>
+      <span className="text-sm text-accent-ink">Open</span>
+    </a>
+  );
+}
+
 function Editor({ note, onSaved, onClose }: { note: Partial<Note> | null; onSaved: () => void; onClose: () => void }) {
-  const { session } = useMe();
   const [title, setTitle] = useState(note?.title ?? "");
   const [subject, setSubject] = useState(note?.subject ?? "");
   const [body, setBody] = useState(note?.body ?? "");
-  const [file, setFile] = useState<File | null>(null);
-  const [removeFile, setRemoveFile] = useState(false);
+  const [link, setLink] = useState(note?.file_url ?? "");
+  const [removeOld, setRemoveOld] = useState(false);
   const [ai, setAi] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiInfo, setAiInfo] = useState("");
-  const readable = file ? isReadable(file.name) : !removeFile && isReadable(note?.file_name) && !!note?.file_path;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const check = useLinkCheck(link);
+  const hasLink = !!link.trim();
+  const linkOk = !!parseLink(link);
+  // an old upload (from before links) stays until the writer deletes it or swaps in a link
+  const oldUpload = !!note?.file_path && !note?.file_url && !removeOld && !hasLink;
+  const readable = hasLink ? check.state === "ok" : oldUpload && isReadable(note?.file_name);
 
   async function notesFromFile() {
     setAiBusy(true);
     setError("");
     setAiInfo("");
     try {
-      const { extractText } = await import("@/lib/pdf");
-      const r = file ? await extractText(file, file.name) : await storedFileText(note!.file_path!, note!.file_name!);
+      const r = hasLink ? await linkedPdfText(link.trim()) : await storedFileText(note!.file_path!, note!.file_name!);
       const out = await aiGenerate("notes", r.text);
       setBody((b) => (b.trim() ? b.trimEnd() + "\n\n" : "") + out.body);
       if (!title.trim() && out.title) setTitle(out.title);
@@ -85,29 +136,28 @@ function Editor({ note, onSaved, onClose }: { note: Partial<Note> | null; onSave
     }
     setAiBusy(false);
   }
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (file && file.size > MAX_MB * 1024 * 1024) return setError(`Files can be up to ${MAX_MB} MB.`);
+    if (hasLink && !linkOk) return setError("That doesn't look like a link. Paste the full share link that starts with https://");
     setBusy(true);
-    let file_path = removeFile ? null : note?.file_path ?? null;
-    let file_name = removeFile ? null : note?.file_name ?? null;
-    if (file) {
-      const safe = file.name.replace(/[^\w.\-]+/g, "_").slice(-80);
-      const path = `${session.user.id}/${Date.now()}-${safe}`;
-      const up = await supabase.storage.from("notes").upload(path, file, { contentType: file.type || undefined });
-      if (up.error) {
-        setBusy(false);
-        return setError("Upload failed: " + up.error.message);
-      }
-      file_path = path;
-      file_name = file.name;
+    const url = hasLink ? link.trim() : null;
+    let file_name: string | null = null;
+    if (url) {
+      // use the real file name when the link reader found one
+      const named = check.state === "ok" && check.name ? check.name : await fetchLinkedPdf(url).then((r) => r.name).catch(() => "");
+      file_name = (named || linkLabel(url)).slice(0, 200);
     }
-    const old = note?.file_path;
-    const row = { title: title.trim(), subject: await ensureSubject(subject), body, file_path, file_name };
+    const dropOld = !!note?.file_path && (removeOld || !!url);
+    const row = {
+      title: title.trim(),
+      subject: await ensureSubject(subject),
+      body,
+      file_url: url,
+      file_name: url ? file_name : dropOld ? null : note?.file_name ?? null,
+      file_path: dropOld ? null : note?.file_path ?? null,
+    };
     const res = note?.id
       ? await supabase.from("notes").update({ ...row, updated_at: new Date().toISOString() }).eq("id", note.id)
       : await supabase.from("notes").insert(row);
@@ -115,7 +165,7 @@ function Editor({ note, onSaved, onClose }: { note: Partial<Note> | null; onSave
       setBusy(false);
       return setError(res.error.message);
     }
-    if (old && old !== file_path) await supabase.storage.from("notes").remove([old]);
+    if (dropOld) await supabase.storage.from("notes").remove([note!.file_path!]);
     onSaved();
   }
 
@@ -144,44 +194,59 @@ function Editor({ note, onSaved, onClose }: { note: Partial<Note> | null; onSave
       <Field label="Note">
         <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={50000} rows={10} className="input min-h-48 resize-y leading-relaxed" placeholder="Write your notes here. Links will be clickable." />
       </Field>
-      <Field label="Attachment" hint={`PDF, image, Word or PowerPoint. Up to ${MAX_MB} MB. The AI can read PDF and .txt files.`}>
-        {note?.file_name && !file ? (
-          removeFile ? (
-            <div className="flex items-center gap-2 rounded-2xl bg-peach px-3 py-2 text-sm">
-              <Icon name="trash" size={16} />
-              <span className="min-w-0 flex-1 truncate font-semibold">{note.file_name} will be deleted when you save</span>
-              <button type="button" onClick={() => setRemoveFile(false)} className="text-xs font-bold underline">Undo</button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 rounded-2xl bg-softer px-3 py-2 text-sm">
-              <Icon name="notes" size={16} />
-              <span className="min-w-0 flex-1 truncate font-semibold">{note.file_name}</span>
-              <label className="cursor-pointer text-xs font-bold text-accent-ink underline">
-                Replace
-                <input type="file" accept={ACCEPT} className="hidden" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-              </label>
-              <button type="button" onClick={() => setRemoveFile(true)} className="inline-flex items-center gap-1 text-xs font-bold text-red-500"><Icon name="trash" size={14} /> Delete file</button>
-            </div>
-          )
-        ) : file ? (
-          <div className="flex items-center gap-2 rounded-2xl bg-softer px-3 py-2 text-sm">
+      <Field label="Link to a file" hint="Paste a share link from Google Drive, OneDrive or Dropbox, set to “Anyone with the link”. The AI can read PDFs and Google Docs.">
+        {oldUpload ? (
+          <div className="mb-2 flex items-center gap-2 rounded-2xl bg-softer px-3 py-2 text-sm">
             <Icon name="notes" size={16} />
-            <span className="min-w-0 flex-1 truncate font-semibold">{file.name}</span>
-            <button type="button" onClick={() => setFile(null)} className="grid size-6 place-items-center rounded-full text-muted hover:bg-soft" aria-label="Remove this file"><Icon name="close" size={14} /></button>
+            <span className="min-w-0 flex-1 truncate font-semibold">{note!.file_name}</span>
+            <span className="hidden shrink-0 text-xs text-muted sm:inline">uploaded file</span>
+            <button type="button" onClick={() => setRemoveOld(true)} className="inline-flex items-center gap-1 text-xs font-bold text-red-500"><Icon name="trash" size={14} /> Delete file</button>
           </div>
-        ) : (
+        ) : removeOld ? (
+          <div className="mb-2 flex items-center gap-2 rounded-2xl bg-peach px-3 py-2 text-sm">
+            <Icon name="trash" size={16} />
+            <span className="min-w-0 flex-1 truncate font-semibold">{note!.file_name} will be deleted when you save</span>
+            <button type="button" onClick={() => setRemoveOld(false)} className="text-xs font-bold underline">Undo</button>
+          </div>
+        ) : null}
+        <div className="relative">
+          <span className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-muted"><Icon name="link" size={17} /></span>
           <input
-            type="file"
-            accept={ACCEPT}
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="block w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-softer file:px-4 file:py-2 file:font-bold file:text-accent-ink"
+            type="url"
+            inputMode="url"
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            maxLength={2000}
+            className="input pl-10 pr-10"
+            placeholder="https://drive.google.com/file/d/..."
+            aria-label="Link to a file"
           />
+          {hasLink && (
+            <button type="button" onClick={() => setLink("")} className="absolute inset-y-0 right-2 my-auto grid size-7 place-items-center rounded-full text-muted hover:bg-soft" aria-label="Clear link"><Icon name="close" size={14} /></button>
+          )}
+        </div>
+        {hasLink && note?.file_path && !note.file_url && !removeOld && (
+          <p className="mt-1.5 text-xs font-semibold text-muted">The uploaded file {note.file_name} will be deleted when you save, to free up space.</p>
+        )}
+        {check.state === "checking" && (
+          <p className="mt-2 flex items-center gap-2 text-xs font-semibold text-muted"><span className="size-3 animate-spin rounded-full border-2 border-accent border-t-transparent" /> Checking the link...</p>
+        )}
+        {check.state === "ok" && (
+          <p className="mt-2 flex items-center gap-2 rounded-xl bg-mint px-3 py-2 text-xs font-semibold">
+            <Icon name="check" size={14} />
+            <span className="min-w-0 break-words">{check.name || `${linkService(link)} PDF`} · {check.pages} page{check.pages === 1 ? "" : "s"} · the AI can read it</span>
+          </p>
+        )}
+        {check.state === "bad" && (
+          <p className="mt-2 rounded-xl bg-peach px-3 py-2 text-xs font-semibold">
+            {check.msg} <span className="font-normal">You can still save the link.</span>
+          </p>
         )}
       </Field>
       {readable && (
         <div>
           <button type="button" onClick={notesFromFile} disabled={aiBusy} className="btn btn-ghost w-full py-2 disabled:opacity-50">
-            <Icon name="sparkle" size={16} /> {aiBusy ? "Reading the PDF and writing notes..." : "Write the note from this PDF with AI"}
+            <Icon name="sparkle" size={16} /> {aiBusy ? "Reading the PDF and writing notes..." : "Write the note from this PDF"}
           </button>
           {aiInfo && <p className="mt-1.5 text-xs font-semibold text-muted">{aiInfo}</p>}
         </div>
@@ -205,7 +270,10 @@ function StudyFromNote({ note }: { note: Note }) {
     setError("");
     try {
       let text = `${note.title}\n\n${note.body}`;
-      if (note.file_path && isReadable(note.file_name)) {
+      if (note.file_url) {
+        const f = await linkedPdfText(note.file_url);
+        text += "\n\n" + f.text;
+      } else if (note.file_path && isReadable(note.file_name)) {
         const f = await storedFileText(note.file_path, note.file_name!);
         text += "\n\n" + f.text;
       }
@@ -232,7 +300,7 @@ function StudyFromNote({ note }: { note: Note }) {
         <button onClick={() => make("flashcards")} disabled={!!busy} className="btn btn-ghost bg-surface py-2 disabled:opacity-50"><Icon name="cards" size={16} /> {busy === "flashcards" ? "Making cards..." : "Make flashcards"}</button>
       </div>
       <p className="mt-2 text-xs text-muted">
-        Uses the note{note.file_path && isReadable(note.file_name) ? " and the attached file" : ""}. The quiz is saved for the squad and starts right away (you can edit it later from Quizzes). Flashcards open in the editor first.
+        Uses the note{note.file_url ? " and the linked PDF" : note.file_path && isReadable(note.file_name) ? " and the attached file" : ""}. The quiz is saved for the squad and starts right away (you can edit it later from Quizzes). Flashcards open in the editor first.
       </p>
       {error && <p className="mt-2 rounded-xl bg-peach p-2.5 text-sm font-semibold">{error}</p>}
     </div>
@@ -270,11 +338,12 @@ export default function NotesPage() {
   });
 
   async function removeFileOf(n: Note) {
-    if (!confirm(`Delete the file "${n.file_name}"? The note itself stays.`)) return;
-    const { error } = await supabase.from("notes").update({ file_path: null, file_name: null, updated_at: new Date().toISOString() }).eq("id", n.id);
-    if (error) return alert("Couldn't delete the file: " + error.message);
-    await supabase.storage.from("notes").remove([n.file_path!]);
-    setViewing({ ...n, file_path: null, file_name: null });
+    const msg = n.file_url ? "Remove the link from this note? Your file stays where it is." : `Delete the file "${n.file_name}"? The note itself stays.`;
+    if (!confirm(msg)) return;
+    const { error } = await supabase.from("notes").update({ file_path: null, file_name: null, file_url: null, updated_at: new Date().toISOString() }).eq("id", n.id);
+    if (error) return alert("Couldn't remove it: " + error.message);
+    if (n.file_path) await supabase.storage.from("notes").remove([n.file_path]);
+    setViewing({ ...n, file_path: null, file_name: null, file_url: null });
     load();
   }
 
@@ -326,10 +395,10 @@ export default function NotesPage() {
                 <button key={n.id} onClick={() => setViewing(n)} className="card flex flex-col p-5 text-left transition hover:-translate-y-0.5 hover:border-accent">
                   <div className="flex items-start justify-between gap-2">
                     <SubjectTag subject={n.subject} />
-                    {n.file_name && <span className="text-muted" title={n.file_name}><Icon name="link" size={16} /></span>}
+                    {(n.file_url || n.file_name) && <span className="text-muted" title={n.file_name || linkLabel(n.file_url!)}><Icon name="link" size={16} /></span>}
                   </div>
                   <p className="mt-2 line-clamp-2 font-display text-lg font-bold">{n.title}</p>
-                  <p className="mt-1 line-clamp-3 flex-1 whitespace-pre-line text-sm text-muted">{n.body || (n.file_name ? `Attachment: ${n.file_name}` : "")}</p>
+                  <p className="mt-1 line-clamp-3 flex-1 whitespace-pre-line text-sm text-muted">{n.body || (n.file_url ? `Linked: ${n.file_name || linkLabel(n.file_url)}` : n.file_name ? `Attachment: ${n.file_name}` : "")}</p>
                   <div className="mt-4 flex items-center gap-2 text-xs text-muted">
                     <Avatar name={a?.display_name || "?"} url={a?.avatar_url} emoji={a?.avatar_emoji} accent={a?.accent} size={22} />
                     <span className="truncate font-semibold">{a?.display_name || "Friend"}</span>
@@ -350,20 +419,21 @@ export default function NotesPage() {
               <span>by {author(viewing.author_id)?.display_name || "Friend"} · {timeAgo(viewing.updated_at)}</span>
               <ShareButton className="ml-auto" card={{ kind: "note", id: viewing.id, title: viewing.title, sub: [viewing.subject, `by ${author(viewing.author_id)?.display_name || "Friend"}`].filter(Boolean).join(" · ") }} />
             </div>
-            {viewing.file_path && (
+            {viewing.file_url && <LinkedFile url={viewing.file_url} name={viewing.file_name} />}
+            {viewing.file_path && !viewing.file_url && (
               <button onClick={() => openFile(viewing.file_path!)} className="mt-4 flex w-full items-center gap-3 rounded-2xl bg-softer px-4 py-3 text-left font-semibold hover:bg-soft">
                 <Icon name="notes" />
                 <span className="min-w-0 flex-1 truncate">{viewing.file_name}</span>
                 <span className="text-sm text-accent-ink">Open</span>
               </button>
             )}
-            {viewing.file_path && viewing.author_id === session.user.id && (
+            {(viewing.file_path || viewing.file_url) && viewing.author_id === session.user.id && (
               <button onClick={() => removeFileOf(viewing)} className="mt-1.5 inline-flex items-center gap-1 px-1 text-xs font-bold text-red-500 hover:underline">
-                <Icon name="trash" size={13} /> Delete this file
+                <Icon name="trash" size={13} /> {viewing.file_url ? "Remove this link" : "Delete this file"}
               </button>
             )}
             {viewing.body && <div className="mt-5 whitespace-pre-wrap break-words leading-relaxed"><Linkified text={viewing.body} /></div>}
-            {(viewing.body.trim().length >= 40 || isReadable(viewing.file_name)) && <StudyFromNote note={viewing} />}
+            {(viewing.body.trim().length >= 40 || !!viewing.file_url || (!!viewing.file_path && isReadable(viewing.file_name))) && <StudyFromNote note={viewing} />}
             {viewing.author_id === session.user.id && (
               <div className="mt-8 flex flex-wrap justify-end gap-2 border-t-[1.5px] border-line pt-4">
                 {confirmDel ? (

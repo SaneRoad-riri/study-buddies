@@ -316,9 +316,10 @@ export function AiBox({
         <button type="button" onClick={onClose} className="text-muted hover:text-ink" aria-label="Close"><Icon name="close" size={16} /></button>
       </div>
       <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed border-accent bg-surface px-3 py-3 text-sm font-bold text-accent-ink hover:bg-soft">
-        <Icon name="notes" size={18} /> Upload a PDF
+        <Icon name="notes" size={18} /> Read a PDF from this device
         <input type="file" accept=".pdf,.txt,application/pdf,text/plain" className="hidden" onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = ""; }} />
       </label>
+      <p className="-mt-1.5 text-center text-xs text-muted">Read on your device only. The file is not uploaded or saved.</p>
       {info && <p className="text-xs font-semibold text-muted">{info}</p>}
       <textarea
         value={text}
