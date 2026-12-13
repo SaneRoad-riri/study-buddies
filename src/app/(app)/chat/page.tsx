@@ -7,7 +7,7 @@ import { Mascot } from "@/components/Mascot";
 import { CARD_META, CardView, type CardKind, type ChatCard, cleanCard } from "@/components/Share";
 import { REACTIONS, REACTION_LABEL, Reaction, type ReactionId, STICKERS, STICKER_LABEL, Sticker, type StickerId, isReaction, isSticker } from "@/components/Stickers";
 import { LoadingList } from "@/components/ui";
-import { useMembers } from "@/lib/data";
+import { noteMemberIds, useMembers } from "@/lib/data";
 import { notifyChat } from "@/lib/push";
 import { READ_EVENT, chatReadBeforeOpen, noteChatRead } from "@/lib/unread";
 import { supabase } from "@/lib/supabase";
@@ -104,6 +104,7 @@ export default function Chat() {
         if (!alive) return;
         const rows = ((data ?? []) as Message[]).reverse();
         setMsgs(rows);
+        noteMemberIds(rows.map((m) => m.user_id));
         setInitialIds(new Set(rows.map((m) => m.id)));
         setLoading(false);
       });
@@ -118,6 +119,7 @@ export default function Chat() {
       .channel(`chat-${Math.random().toString(36).slice(2)}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (p) => {
         const m = p.new as Message;
+        noteMemberIds([m.user_id]);
         setMsgs((cur) => (cur.some((x) => x.id === m.id) ? cur : [...cur, m].slice(-LIMIT * 2)));
         setTyping((t) => {
           if (!t.has(m.user_id)) return t;

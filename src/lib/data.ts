@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { supabase } from "./supabase";
 
 export type StudySession = { id: number; subject: string | null; minutes: number; started_at: string; ended_at: string };
@@ -32,6 +32,7 @@ export function useMySessions(userId: string, since: Date) {
 
 export function useLeaderboard(since: Date) {
   const [rows, setRows] = useState<Rank[]>([]);
+  const rowsRef = useRef<Rank[]>([]);
   const [loading, setLoading] = useState(true);
   const iso = since.toISOString();
 
@@ -40,7 +41,8 @@ export function useLeaderboard(since: Date) {
     const load = () =>
       supabase.rpc("leaderboard", { since: iso }).then(({ data }) => {
         if (!live) return;
-        setRows((data as Rank[]) ?? []);
+        rowsRef.current = (data as Rank[]) ?? [];
+        setRows(rowsRef.current);
         setLoading(false);
       });
     load();
@@ -48,8 +50,23 @@ export function useLeaderboard(since: Date) {
     const ch = supabase
       .channel(`lb-${iso}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "study_sessions" }, load)
+      // a new friend joining, or someone changing their name or picture
+      .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, (p) => {
+        const r = p.new as (Partial<Rank> & { id?: string; member?: boolean }) | undefined;
+        if (!r?.id) return;
+        const cur = rowsRef.current.find((x) => x.user_id === r.id);
+        const changed = r.member
+          ? !cur || cur.display_name !== r.display_name || cur.avatar_url !== r.avatar_url || cur.avatar_emoji !== r.avatar_emoji || cur.accent !== r.accent
+          : !!cur;
+        if (changed) load();
+      })
       .subscribe();
+    // backup for when profile changes aren't streamed: the member list found someone new
+    const unsub = subscribeMembers(() => {
+      if (rowsRef.current.length && [...members.keys()].some((id) => !rowsRef.current.some((r) => r.user_id === id))) load();
+    });
     return () => {
+      unsub();
       live = false;
       supabase.removeChannel(ch);
     };
@@ -68,18 +85,86 @@ export async function logSession(subject: string, minutes: number, startedAt: Da
 
 export type Member = { id: string; display_name: string | null; avatar_url: string | null; avatar_emoji: string | null; accent: string | null };
 
-let membersCache: Promise<Map<string, Member>> | null = null;
-/** Everyone in the squad, by id (cached for the visit). */
+const MEMBER_COLS = "id, display_name, avatar_url, avatar_emoji, accent";
+let members = new Map<string, Member>();
+let membersLoad: Promise<void> | null = null;
+let membersLoaded = false;
+let membersChannel: ReturnType<typeof supabase.channel> | null = null;
+let lastRefresh = 0;
+const memberSubs = new Set<() => void>();
+
+function setMembers(next: Map<string, Member>) {
+  members = next;
+  memberSubs.forEach((f) => f());
+}
+
+/** Load the squad again from the database. */
+export function refreshMembers() {
+  lastRefresh = Date.now();
+  membersLoad = Promise.resolve(supabase.from("profiles").select(MEMBER_COLS).eq("member", true)).then(({ data, error }) => {
+    if (error) return;
+    membersLoaded = true;
+    setMembers(new Map((data ?? []).map((m) => [m.id, m as Member])));
+  });
+  return membersLoad;
+}
+
+/** Someone we don't know yet showed up (a new message, presence, a score): reload the squad, at most every 5s. */
+export function noteMemberIds(ids: Iterable<string>) {
+  if (!membersLoaded) return;
+  for (const id of ids)
+    if (id && !members.has(id)) {
+      if (Date.now() - lastRefresh > 5000) refreshMembers();
+      return;
+    }
+}
+
+function sameMember(a: Member | undefined, b: Member) {
+  return !!a && a.display_name === b.display_name && a.avatar_url === b.avatar_url && a.avatar_emoji === b.avatar_emoji && a.accent === b.accent;
+}
+
+/** One channel for the whole visit: new friends joining and profile edits show up without a reload. */
+function watchMembers() {
+  if (membersChannel || typeof window === "undefined") return;
+  membersChannel = supabase
+    .channel("members-live")
+    .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, (p) => {
+      const r = p.new as (Member & { member?: boolean }) | undefined;
+      if (!r?.id) return;
+      if (!r.member) {
+        if (!members.has(r.id)) return;
+        const next = new Map(members);
+        next.delete(r.id);
+        setMembers(next);
+        return;
+      }
+      const m: Member = { id: r.id, display_name: r.display_name, avatar_url: r.avatar_url, avatar_emoji: r.avatar_emoji, accent: r.accent };
+      if (sameMember(members.get(r.id), m)) return;
+      setMembers(new Map(members).set(r.id, m));
+    })
+    .subscribe((status) => {
+      // catch up on anything missed while the channel was down
+      if (status === "SUBSCRIBED" && membersLoaded) refreshMembers();
+    });
+  // if the socket slept (phone locked, laptop closed), catch up when the tab comes back
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && Date.now() - lastRefresh > 60000) refreshMembers();
+  });
+}
+
+function subscribeMembers(cb: () => void) {
+  memberSubs.add(cb);
+  watchMembers();
+  if (!membersLoad) refreshMembers();
+  return () => {
+    memberSubs.delete(cb);
+  };
+}
+const NO_MEMBERS = new Map<string, Member>();
+
+/** Everyone in the squad, by id. Live: new friends appear without reloading the page. */
 export function useMembers() {
-  const [map, setMap] = useState<Map<string, Member>>(new Map());
-  useEffect(() => {
-    if (!membersCache)
-      membersCache = Promise.resolve(
-        supabase.from("profiles").select("id, display_name, avatar_url, avatar_emoji, accent").eq("member", true),
-      ).then(({ data }) => new Map((data ?? []).map((m) => [m.id, m as Member])));
-    membersCache.then(setMap);
-  }, []);
-  return map;
+  return useSyncExternalStore(subscribeMembers, () => members, () => NO_MEMBERS);
 }
 
 export type EventKind = "exam" | "study" | "deadline" | "other";
