@@ -262,6 +262,31 @@ const PATHS = {
       <circle cx="12" cy="12" r="2.8" />
     </>
   ),
+  clock: (
+    <>
+      <circle cx="12" cy="13" r="7.5" style={S} />
+      <path d="M12 9.5V13l2.5 1.8M10 3h4M18.5 6l1.2-1.2" />
+    </>
+  ),
+  shuffle: (
+    <>
+      <path d="M4 7h3.5c4.5 0 4.5 10 9 10H20M4 17h3.5c1.6 0 2.6-1.3 3.4-3M13.1 10c.8-1.7 1.8-3 3.4-3H20" />
+      <path d="M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5" />
+    </>
+  ),
+  target: (
+    <>
+      <circle cx="12" cy="12" r="8.5" style={S} />
+      <circle cx="12" cy="12" r="4.5" />
+      <circle cx="12" cy="12" r=".8" fill="currentColor" />
+    </>
+  ),
+  keyboard: (
+    <>
+      <rect x="2.5" y="6" width="19" height="12" rx="2.5" style={S} />
+      <path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M8 14h8" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof PATHS;
