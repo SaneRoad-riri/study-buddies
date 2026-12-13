@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // vendored pdf.js worker
     "public/pdf.worker.min.mjs",
+    // Supabase edge functions run on Deno
+    "supabase/functions/**",
   ]),
 ]);
 
