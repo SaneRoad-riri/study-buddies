@@ -1,13 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ShareButton, useOpenParam } from "@/components/Share";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon, RankBadge } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { AiBox, SubjectPicker, Empty, Field, Loading, Modal, PageHeader, ScopeToggle, SearchBox, SubjectTag } from "@/components/ui";
 import { type AiQuiz, aiGenerate, takeDraft } from "@/lib/ai";
+import { Choice, Countdown, FocusShell, Key, useKeys } from "@/components/StudyFocus";
 import { useMembers } from "@/lib/data";
+import { shuffle } from "@/lib/study";
 import { ensureSubject, useScope, useSubjects } from "@/lib/subjects";
 import { supabase } from "@/lib/supabase";
 
@@ -137,16 +139,120 @@ function QuizEditor({ quiz, onDone, onClose }: { quiz: Partial<Quiz>; onDone: ()
   );
 }
 
-/* ---------- take a quiz ---------- */
-function TakeQuiz({ quiz, questions, onFinished }: { quiz: Quiz; questions: Question[]; onFinished: () => void }) {
-  const members = useMembers();
-  const [i, setI] = useState(0);
-  const [picked, setPicked] = useState<number | null>(null);
-  const [score, setScore] = useState(0);
-  const [board, setBoard] = useState<{ user_id: string; score: number; total: number }[] | null>(null);
+/* ---------- take a quiz (full-screen focus mode) ---------- */
+type Plan = { exam: boolean; minutes: number; shuffled: boolean };
 
-  async function finish(final: number) {
-    await supabase.from("quiz_attempts").insert({ quiz_id: quiz.id, score: final, total: questions.length });
+const examChoices = (n: number) => [...new Set([Math.ceil(n / 2), n, Math.ceil(n * 1.5), n * 2].map((m) => Math.max(1, m)))];
+
+function Opt({ on, icon, title, text, onClick }: { on: boolean; icon: "target" | "clock"; title: string; text: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={on} className={`flex items-start gap-3 rounded-2xl border-[1.5px] p-4 text-left transition ${on ? "border-accent bg-softer" : "border-line bg-surface hover:border-accent"}`}>
+      <span className={`grid size-10 shrink-0 place-items-center rounded-full ${on ? "bg-accent text-white" : "bg-softer text-accent-ink"}`}><Icon name={icon} size={20} /></span>
+      <span>
+        <span className="block font-display text-lg font-bold">{title}</span>
+        <span className="block text-sm text-muted">{text}</span>
+      </span>
+    </button>
+  );
+}
+
+function StartSheet({ quiz, count, tookBefore, onStart }: { quiz: Quiz; count: number; tookBefore: boolean; onStart: (p: Plan) => void }) {
+  const opts = examChoices(count);
+  const [exam, setExam] = useState(false);
+  const [minutes, setMinutes] = useState(opts[1] ?? opts[0]);
+  const [shuffled, setShuffled] = useState(tookBefore);
+  return (
+    <div>
+      <p className="text-sm text-muted">{quiz.subject ? `${quiz.subject} · ` : ""}{count} question{count === 1 ? "" : "s"}</p>
+      <div className="mt-4 grid gap-3">
+        <Opt on={!exam} icon="target" title="Practice" text="See the right answer after each question." onClick={() => setExam(false)} />
+        <Opt on={exam} icon="clock" title="Timed exam" text="Beat the clock like the real test. Answers show at the end." onClick={() => setExam(true)} />
+      </div>
+      {exam && (
+        <div className="mt-4">
+          <p className="text-sm font-bold">Time limit</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {opts.map((m) => (
+              <button key={m} type="button" onClick={() => setMinutes(m)} className={`rounded-full px-4 py-1.5 text-sm font-bold ${minutes === m ? "bg-accent text-white" : "bg-softer text-accent-ink"}`}>
+                {m} min
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <label className="mt-4 flex cursor-pointer items-center gap-2.5 text-sm font-semibold">
+        <input type="checkbox" checked={shuffled} onChange={(e) => setShuffled(e.target.checked)} className="size-4 accent-[var(--accent)]" />
+        <Icon name="shuffle" size={16} className="text-accent-ink" /> Shuffle the questions
+      </label>
+      <button onClick={() => onStart({ exam, minutes, shuffled })} className="btn btn-primary mt-5 w-full">
+        <Icon name="play" size={18} /> {exam ? `Start ${minutes}-minute exam` : "Start quiz"}
+      </button>
+      <p className="mt-2 hidden text-center text-xs text-muted sm:block">Opens full screen. Press the number keys to answer, Enter to go on, Esc to leave.</p>
+    </div>
+  );
+}
+
+type Phase = "asking" | "results" | "roundEnd" | "allFixed";
+
+function QuizSession({ quiz, questions, plan: firstPlan, onExit, onSaved }: { quiz: Quiz; questions: Question[]; plan: Plan; onExit: () => void; onSaved: () => void }) {
+  const members = useMembers();
+  const all = useMemo(() => questions.map((_, i) => i), [questions]);
+  const [plan, setPlan] = useState(firstPlan);
+  const [kind, setKind] = useState<"full" | "fix">("full");
+  const [order, setOrder] = useState<number[]>(() => (firstPlan.shuffled ? shuffle(all) : all));
+  const [answers, setAnswers] = useState<(number | null)[]>(() => questions.map(() => null));
+  const [pos, setPos] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const [phase, setPhase] = useState<Phase>("asking");
+  const [endAt, setEndAt] = useState<number | null>(() => (firstPlan.exam ? Date.now() + firstPlan.minutes * 60000 : null));
+  const [startedAt, setStartedAt] = useState(() => Date.now());
+  const [usedMs, setUsedMs] = useState(0);
+  const [score, setScore] = useState(0);
+  const [mistakes, setMistakes] = useState<number[]>([]); // question indexes missed in the last full run
+  const [fix, setFix] = useState({ round: 1, total: 0, left: [] as number[] });
+  const [board, setBoard] = useState<{ user_id: string; score: number; total: number }[] | null>(null);
+  const [leaving, setLeaving] = useState(false);
+
+  const exam = kind === "full" && plan.exam;
+  const qi = order[pos];
+  const q = questions[qi];
+  const last = pos === order.length - 1;
+  const answeredCount = answers.filter((a) => a !== null).length;
+
+  function begin(k: "full" | "fix", ord: number[], p: Plan = plan) {
+    setKind(k);
+    setOrder(ord);
+    setAnswers(ord.map(() => null));
+    setPos(0);
+    setRevealed(false);
+    setPhase("asking");
+    setLeaving(false);
+    setEndAt(k === "full" && p.exam ? Date.now() + p.minutes * 60000 : null);
+    setStartedAt(Date.now());
+  }
+  function takeAgain(p: Plan) {
+    setPlan(p);
+    begin("full", shuffle(all), p);
+  }
+  function fixMistakes(list: number[], round = 1) {
+    setFix((f) => ({ round, total: round === 1 ? list.length : f.total, left: list }));
+    begin("fix", shuffle(list));
+  }
+
+  async function finish(final = answers) {
+    const wrong = order.filter((i, p) => final[p] !== questions[i].answer);
+    if (kind === "fix") {
+      if (!wrong.length) return setPhase("allFixed");
+      setFix((f) => ({ ...f, left: wrong, round: f.round + 1 }));
+      return setPhase("roundEnd");
+    }
+    const s = order.length - wrong.length;
+    setScore(s);
+    setMistakes(wrong);
+    setUsedMs(Date.now() - startedAt);
+    setPhase("results");
+    setBoard(null);
+    await supabase.from("quiz_attempts").insert({ quiz_id: quiz.id, score: s, total: order.length });
     const { data } = await supabase.from("quiz_attempts").select("user_id, score, total").eq("quiz_id", quiz.id);
     const best = new Map<string, { user_id: string; score: number; total: number }>();
     for (const a of data ?? []) {
@@ -154,85 +260,213 @@ function TakeQuiz({ quiz, questions, onFinished }: { quiz: Quiz; questions: Ques
       if (!prev || a.score / a.total > prev.score / prev.total) best.set(a.user_id, a);
     }
     setBoard([...best.values()].sort((a, b) => b.score / b.total - a.score / a.total).slice(0, 5));
-    onFinished();
+    onSaved();
   }
 
-  if (i >= questions.length)
-    return (
-      <div className="text-center">
-        <div className="mx-auto w-fit"><Mascot size={76} mood={score / questions.length >= 0.7 ? "wow" : "happy"} /></div>
-        <p className="mt-2 font-display text-4xl font-bold">{score} / {questions.length}</p>
-        <p className="text-muted">{score === questions.length ? "Perfect score!" : score / questions.length >= 0.7 ? "Nice work!" : "Keep practicing, you got this."}</p>
-        {board && board.length > 0 && (
-          <div className="mt-6 text-left">
-            <p className="font-display text-lg font-bold">Best scores</p>
-            <ol className="mt-2 space-y-2">
-              {board.map((b, k) => {
-                const m = members.get(b.user_id);
-                return (
-                  <li key={b.user_id} className="flex items-center gap-3">
-                    <RankBadge rank={k + 1} size={26} />
-                    <Avatar name={m?.display_name || "?"} url={m?.avatar_url} emoji={m?.avatar_emoji} accent={m?.accent} size={30} />
-                    <span className="flex-1 truncate font-semibold">{m?.display_name || "Friend"}</span>
-                    <span className="font-bold text-accent-ink">{b.score}/{b.total}</span>
-                  </li>
-                );
-              })}
-            </ol>
-          </div>
-        )}
-      </div>
-    );
+  function pick(k: number) {
+    if (phase !== "asking" || !q || k >= q.choices.length) return;
+    if (exam) return setAnswers((a) => a.map((x, p) => (p === pos ? k : x)));
+    if (revealed) return;
+    setAnswers((a) => a.map((x, p) => (p === pos ? k : x)));
+    setRevealed(true);
+  }
+  function next() {
+    if (phase !== "asking") return;
+    if (exam) return last ? finish() : setPos(pos + 1);
+    if (!revealed) return;
+    if (last) return finish();
+    setPos(pos + 1);
+    setRevealed(false);
+  }
 
-  const q = questions[i];
+  useKeys((e) => {
+    if (leaving) return;
+    if (phase === "asking") {
+      const n = Number(e.key);
+      if (n >= 1 && n <= 6) return pick(n - 1);
+      if (e.key === "Enter" || e.key === "ArrowRight") {
+        e.preventDefault();
+        return next();
+      }
+      if (e.key === "ArrowLeft" && exam && pos > 0) return setPos(pos - 1);
+    }
+  });
+
+  const requestExit = () => {
+    if (phase === "asking" && answeredCount > 0 && !leaving) setLeaving(true);
+    else onExit();
+  };
+
+  const label =
+    phase !== "asking"
+      ? kind === "fix" ? "Practice my mistakes" : plan.exam ? "Timed exam" : "Practice"
+      : kind === "fix"
+        ? `My mistakes · round ${fix.round} · ${pos + 1} of ${order.length}`
+        : `${exam ? "Timed exam" : "Practice"} · ${pos + 1} of ${order.length}`;
+  const progress = phase === "asking" ? (exam ? answeredCount / order.length : (pos + (revealed ? 1 : 0)) / order.length) : 1;
+  const mins = Math.floor(usedMs / 60000);
+  const secs = Math.round((usedMs % 60000) / 1000);
+
   return (
-    <div>
-      <div className="flex justify-between text-sm font-bold text-muted">
-        <span>Question {i + 1} of {questions.length}</span>
-        <span>Score {score}</span>
-      </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-softer"><div className="h-full bg-accent transition-all" style={{ width: `${(i / questions.length) * 100}%` }} /></div>
-      <p className="mt-5 whitespace-pre-wrap font-display text-xl font-bold">{q.prompt}</p>
-      <div className="mt-5 space-y-2">
-        {q.choices.map((c, k) => {
-          const state =
-            picked === null
-              ? "border-line bg-surface hover:border-accent"
-              : k === q.answer
-                ? "border-[#3fb68b] bg-mint"
-                : k === picked
-                  ? "border-red-400 bg-peach"
-                  : "border-line bg-surface opacity-60";
-          return (
-            <button
-              key={k}
-              disabled={picked !== null}
-              onClick={() => {
-                setPicked(k);
-                if (k === q.answer) setScore((s) => s + 1);
-              }}
-              className={`flex w-full items-start gap-3 rounded-2xl border-[1.5px] px-4 py-3 text-left font-semibold transition ${state}`}
-            >
-              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-softer text-sm font-bold text-accent-ink">{"ABCDEF"[k]}</span>
-              <span className="whitespace-pre-wrap">{c}</span>
-            </button>
-          );
-        })}
-      </div>
-      {picked !== null && (
-        <button
-          onClick={() => {
-            const last = i + 1 === questions.length;
-            setPicked(null);
-            setI(i + 1);
-            if (last) finish(score);
-          }}
-          className="btn btn-primary mt-5 w-full"
-        >
-          {i + 1 === questions.length ? "See my score" : "Next question"} <Icon name="arrowRight" size={18} />
-        </button>
+    <FocusShell
+      title={quiz.title}
+      label={label}
+      progress={progress}
+      onExit={requestExit}
+      timer={phase === "asking" && endAt ? <Countdown endAt={endAt} onEnd={() => finish()} /> : undefined}
+      hint={
+        phase === "asking" ? (
+          <>
+            <Key>1</Key>-<Key>{Math.min(q?.choices.length ?? 4, 6)}</Key> answer · <Key>Enter</Key> {exam ? "next" : "next question"}
+            {exam && <> · <Key>←</Key> back</>} · <Key>Esc</Key> leave
+          </>
+        ) : undefined
+      }
+    >
+      {leaving && (
+        <div className="fixed inset-0 z-20 grid place-items-center bg-black/30 p-6" onMouseDown={() => setLeaving(false)}>
+          <div className="card w-full max-w-sm p-6 text-center" onMouseDown={(e) => e.stopPropagation()}>
+            <p className="font-display text-xl font-bold">Leave this quiz?</p>
+            <p className="mt-1 text-sm text-muted">{kind === "fix" ? "You can practice your mistakes again later." : "Your answers so far won't be saved."}</p>
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <button onClick={onExit} className="btn btn-ghost">Leave</button>
+              <button onClick={() => setLeaving(false)} className="btn btn-primary" autoFocus>Keep going</button>
+            </div>
+          </div>
+        </div>
       )}
-    </div>
+
+      {phase === "asking" && q && (
+        <div key={`${kind}-${pos}`} className="pop-in">
+          {exam && order.length > 1 && (
+            <div className="mb-5 flex flex-wrap gap-1.5" aria-label="Jump to a question">
+              {order.map((_, p) => (
+                <button
+                  key={p}
+                  onClick={() => setPos(p)}
+                  aria-label={`Question ${p + 1}${answers[p] !== null ? ", answered" : ""}`}
+                  className={`grid size-7 place-items-center rounded-full text-xs font-bold transition ${p === pos ? "bg-accent text-white" : answers[p] !== null ? "bg-soft text-accent-ink" : "bg-surface text-muted ring-[1.5px] ring-line"}`}
+                >
+                  {p + 1}
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="whitespace-pre-wrap font-display text-2xl font-bold leading-snug sm:text-3xl">{q.prompt}</p>
+          <div className="mt-6 space-y-2.5">
+            {q.choices.map((c, k) => {
+              const mine = answers[pos] === k;
+              const state = exam
+                ? mine ? "chosen" : "idle"
+                : !revealed ? "idle" : k === q.answer ? "right" : mine ? "wrong" : "dim";
+              return <Choice key={k} n={k + 1} text={c} state={state} disabled={!exam && revealed} onClick={() => pick(k)} />;
+            })}
+          </div>
+          {!exam && revealed && (
+            <p className={`mt-4 rounded-2xl px-4 py-2.5 text-sm font-bold ${answers[pos] === q.answer ? "bg-mint" : "bg-peach"}`}>
+              {answers[pos] === q.answer ? "Correct!" : `Not quite. The answer is "${q.choices[q.answer]}".`}
+            </p>
+          )}
+          <div className="mt-5 flex gap-2">
+            {exam && pos > 0 && (
+              <button onClick={() => setPos(pos - 1)} className="btn btn-ghost bg-surface"><Icon name="chevLeft" size={18} /> Back</button>
+            )}
+            {(exam || revealed) && (
+              <button onClick={next} className="btn btn-primary flex-1">
+                {exam ? (last ? "Hand in" : "Next") : last ? (kind === "fix" ? "Finish round" : "See my score") : "Next question"} <Icon name="arrowRight" size={18} />
+              </button>
+            )}
+          </div>
+          {exam && last && answeredCount < order.length && (
+            <p className="mt-2 text-center text-sm font-semibold text-muted">{order.length - answeredCount} question{order.length - answeredCount === 1 ? "" : "s"} still blank</p>
+          )}
+        </div>
+      )}
+
+      {phase === "roundEnd" && (
+        <div className="pop-in text-center">
+          <div className="mx-auto w-fit"><Mascot size={80} mood="happy" /></div>
+          <p className="mt-3 font-display text-3xl font-bold">{fix.total - fix.left.length} of {fix.total} fixed</p>
+          <p className="text-muted">{fix.left.length} more to go. They come back until you get them right.</p>
+          <button onClick={() => fixMistakes(fix.left, fix.round)} className="btn btn-primary mx-auto mt-6" autoFocus>
+            Next round <Icon name="arrowRight" size={18} />
+          </button>
+        </div>
+      )}
+
+      {phase === "allFixed" && (
+        <div className="pop-in text-center">
+          <div className="mx-auto w-fit floaty"><Mascot size={88} mood="wow" /></div>
+          <p className="mt-3 font-display text-3xl font-bold">All mistakes fixed!</p>
+          <p className="text-muted">You got every one right{fix.round > 1 ? ` in ${fix.round} rounds` : " on the first try"}. Ready for the real thing?</p>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            <button onClick={() => takeAgain(plan)} className="btn btn-primary"><Icon name="shuffle" size={17} /> Take the whole quiz again</button>
+            <button onClick={onExit} className="btn btn-ghost bg-surface">Done</button>
+          </div>
+        </div>
+      )}
+
+      {phase === "results" && (
+        <div className="pop-in">
+          <div className="text-center">
+            <div className="mx-auto w-fit"><Mascot size={80} mood={score / order.length >= 0.7 ? "wow" : "happy"} /></div>
+            <p className="mt-2 font-display text-5xl font-bold">{score} / {order.length}</p>
+            <p className="text-muted">
+              {score === order.length ? "Perfect score!" : score / order.length >= 0.7 ? "Nice work!" : "Keep practicing, you got this."}
+              {plan.exam && ` Finished in ${mins ? `${mins} min ` : ""}${secs} sec.`}
+            </p>
+            <div className="mt-6 flex flex-wrap justify-center gap-2">
+              {mistakes.length > 0 && (
+                <button onClick={() => fixMistakes(mistakes)} className="btn btn-primary"><Icon name="target" size={17} /> Practice my mistakes ({mistakes.length})</button>
+              )}
+              <button onClick={() => takeAgain(plan)} className={`btn ${mistakes.length ? "btn-ghost bg-surface" : "btn-primary"}`}><Icon name="shuffle" size={17} /> Take again</button>
+            </div>
+            <button onClick={() => takeAgain({ ...plan, exam: !plan.exam, minutes: plan.minutes || examChoices(order.length)[1] || 1 })} className="mt-3 text-sm font-bold text-accent-ink underline">
+              {plan.exam ? "Take it again as practice" : `Take it as a ${plan.minutes || examChoices(order.length)[1] || 1}-minute timed exam`}
+            </button>
+          </div>
+
+          {mistakes.length > 0 && (
+            <div className="card mt-6 p-5">
+              <p className="font-display text-lg font-bold">What you missed</p>
+              <ul className="mt-3 space-y-3">
+                {mistakes.map((i) => {
+                  const p = order.indexOf(i);
+                  const mine = answers[p];
+                  const qq = questions[i];
+                  return (
+                    <li key={i} className="rounded-2xl bg-surface-2 p-3.5 text-sm">
+                      <p className="whitespace-pre-wrap font-bold">{qq.prompt}</p>
+                      <p className="mt-1.5 flex items-start gap-1.5 text-red-500"><Icon name="close" size={15} className="mt-0.5" /> {mine === null ? "No answer" : qq.choices[mine]}</p>
+                      <p className="mt-1 flex items-start gap-1.5 font-semibold text-[#2f9a73]"><Icon name="check" size={15} className="mt-0.5" /> {qq.choices[qq.answer]}</p>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+
+          {board && board.length > 0 && (
+            <div className="card mt-4 p-5">
+              <p className="font-display text-lg font-bold">Best scores</p>
+              <ol className="mt-2 space-y-2">
+                {board.map((b, k) => {
+                  const m = members.get(b.user_id);
+                  return (
+                    <li key={b.user_id} className="flex items-center gap-3">
+                      <RankBadge rank={k + 1} size={26} />
+                      <Avatar name={m?.display_name || "?"} url={m?.avatar_url} emoji={m?.avatar_emoji} accent={m?.accent} size={30} />
+                      <span className="flex-1 truncate font-semibold">{m?.display_name || "Friend"}</span>
+                      <span className="font-bold text-accent-ink">{b.score}/{b.total}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          )}
+        </div>
+      )}
+    </FocusShell>
   );
 }
 
@@ -244,7 +478,7 @@ export default function QuizzesPage() {
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<Partial<Quiz> | null>(null);
-  const [taking, setTaking] = useState<{ quiz: Quiz; questions: Question[]; key: number } | null>(null);
+  const [taking, setTaking] = useState<{ quiz: Quiz; questions: Question[]; key: number; plan?: Plan } | null>(null);
   const [confirmDel, setConfirmDel] = useState<number | null>(null);
 
   const load = useCallback(async () => {
@@ -356,9 +590,17 @@ export default function QuizzesPage() {
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? "Edit quiz" : "New quiz"} wide>
         {editing && <QuizEditor quiz={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
       </Modal>
-      <Modal open={!!taking} onClose={() => setTaking(null)} title={taking?.quiz.title ?? ""}>
-        {taking && <TakeQuiz key={taking.key} quiz={taking.quiz} questions={taking.questions} onFinished={load} />}
+      <Modal open={!!taking && !taking.plan} onClose={() => setTaking(null)} title={taking?.quiz.title ?? ""}>
+        {taking && (
+          <StartSheet
+            quiz={taking.quiz}
+            count={taking.questions.length}
+            tookBefore={attempts.some((t) => t.quiz_id === taking.quiz.id && t.user_id === session.user.id)}
+            onStart={(plan) => setTaking({ ...taking, plan })}
+          />
+        )}
       </Modal>
+      {taking?.plan && <QuizSession key={taking.key} quiz={taking.quiz} questions={taking.questions} plan={taking.plan} onExit={() => setTaking(null)} onSaved={load} />}
     </div>
   );
 }
