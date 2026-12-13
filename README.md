@@ -1,6 +1,6 @@
 # Study Buddies
 
-Study Buddies is a private study website for Farah and a small group of friends. It is invite-only: everyone signs in with Google, and new people need an invite code from the squad admin to get in. The site's mascot is Mochi, an original bunny, and the look is soft and pastel with a light and dark mode.
+Study Buddies is a private study website for me and my small group of friends. It is invite-only: everyone signs in with Google, and new people need an invite code from the squad admin to get in. The site's mascot is Mochi, an original bunny, and the look is soft and pastel with a light and dark mode.
 
 Live site: https://riri-studybuddy.vercel.app
 
