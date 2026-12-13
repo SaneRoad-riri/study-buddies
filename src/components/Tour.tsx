@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Icon, type IconName } from "@/components/Icon";
 import { Sticker, type StickerId } from "@/components/Stickers";
+import { supabase } from "@/lib/supabase";
 
 export const TOUR_KEY = "sb-tour-done";
 export const TOUR_EVENT = "sb-tour-open";
@@ -17,8 +18,9 @@ const STEPS: { sticker: StickerId; icon?: IconName; title: string; text: string 
   { sticker: "goodluck", icon: "user", title: "Make it yours", text: "In Profile, pick your critter, theme color and subjects, and choose when the app notifies you. Good luck studying!" },
 ];
 
-/** A short walkthrough shown the first time someone opens the app (and again from Profile). */
-export function Tour({ name }: { name: string }) {
+/** A short walkthrough shown the first time someone opens the app (and again from Profile).
+ *  Finishing or skipping it is saved on the account, so it stays off on every phone and laptop. */
+export function Tour({ name, userId, doneOnAccount }: { name: string; userId: string; doneOnAccount: boolean }) {
   const [open, setOpen] = useState(false);
   const [i, setI] = useState(0);
 
@@ -28,10 +30,22 @@ export function Tour({ name }: { name: string }) {
       setOpen(true);
     };
      
-    if (!localStorage.getItem(TOUR_KEY)) show();
+    const doneHere = !!localStorage.getItem(TOUR_KEY);
+    if (doneOnAccount) {
+      if (!doneHere) localStorage.setItem(TOUR_KEY, "1");
+    } else if (doneHere) {
+      // skipped on this device before the account remembered it: save it now
+      supabase.from("profiles").update({ tour_done: true }).eq("id", userId).then();
+    } else show();
     window.addEventListener(TOUR_EVENT, show);
     return () => window.removeEventListener(TOUR_EVENT, show);
-  }, []);
+  }, [doneOnAccount, userId]);
+
+  const finish = useCallback(() => {
+    localStorage.setItem(TOUR_KEY, "1");
+    setOpen(false);
+    supabase.from("profiles").update({ tour_done: true }).eq("id", userId).then();
+  }, [userId]);
 
   useEffect(() => {
     if (!open) return;
@@ -42,12 +56,8 @@ export function Tour({ name }: { name: string }) {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [open]);
+  }, [open, finish]);
 
-  function finish() {
-    localStorage.setItem(TOUR_KEY, "1");
-    setOpen(false);
-  }
 
   if (!open) return null;
   const s = STEPS[i];

@@ -215,8 +215,8 @@ export function stopAmbience() {
   amb = null;
 }
 
-// ---------- music (files you add to public/music and list in TRACKS) ----------
-export type Track = { title: string; artist: string; src: string; credit?: string };
+// ---------- music (MP3s the admin uploads in Squad theme; AppShell fills TRACKS) ----------
+export type Track = { id?: string; title: string; artist: string; src: string; credit?: string };
 export const TRACKS: Track[] = [];
 
 let audio: HTMLAudioElement | null = null;
@@ -229,6 +229,24 @@ export function onMusicChange(f: () => void) {
   return () => {
     listeners.delete(f);
   };
+}
+/** Swap in the squad's playlist. Keeps the song that's playing if it's still in the list. */
+export function setTracks(next: Track[]) {
+  const current = trackIdx >= 0 ? TRACKS[trackIdx]?.src : null;
+  TRACKS.splice(0, TRACKS.length, ...next);
+  const keep = current ? TRACKS.findIndex((t) => t.src === current) : -1;
+  if (current && keep < 0) stopMusic();
+  else trackIdx = keep;
+  notify();
+}
+export function stopMusic() {
+  if (audio) {
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+  }
+  trackIdx = -1;
+  notify();
 }
 export function musicState() {
   return { index: trackIdx, playing: !!audio && !audio.paused };

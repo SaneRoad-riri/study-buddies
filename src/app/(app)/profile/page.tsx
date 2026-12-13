@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { CRITTERS } from "@/components/Critters";
 import { Icon } from "@/components/Icon";
+import Link from "next/link";
 import { MySubjects, Notifications } from "@/components/ProfileExtras";
+import { DeviceThemePrefs } from "@/components/SquadThemePanel";
 import { ThemePicker } from "@/components/ThemePicker";
 import { openTour } from "@/components/Tour";
 import { supabase } from "@/lib/supabase";
@@ -172,6 +174,19 @@ export default function ProfilePage() {
         <p className="mb-4 text-sm text-muted">Your color also shows next to your name for friends.</p>
         <ThemePicker />
       </section>
+
+      <DeviceThemePrefs />
+
+      {profile.is_admin && (
+        <Link href="/theme" className="card flex items-center gap-4 p-6 transition hover:border-accent">
+          <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-soft text-accent-ink"><Icon name="image" size={24} /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-display text-xl font-bold">Squad theme</span>
+            <span className="text-sm text-muted">Backgrounds, music and daily quotes for everyone. Only you can edit.</span>
+          </span>
+          <Icon name="chevRight" className="text-muted" />
+        </Link>
+      )}
 
       {profile.is_admin && <InviteBox />}
 

@@ -13,6 +13,7 @@ import { useSession } from "@/lib/auth";
 import { AWAY_AFTER, type Buddy, type MyStatus, TIMER_EVENT, readMyStatus } from "@/lib/presence";
 import { registerSW } from "@/lib/push";
 import { supabase } from "@/lib/supabase";
+import { BackdropMedia, SquadThemeProvider, useDevicePrefs, useSquadTheme } from "@/lib/squadTheme";
 import { useUnread } from "@/lib/unread";
 import { useTheme } from "@/lib/theme";
 
@@ -30,13 +31,14 @@ export type Profile = {
   reminder_hour: number;
   quiet_start: number | null;
   quiet_end: number | null;
+  tour_done: boolean;
 };
 
-const PROFILE_COLS = "id, display_name, avatar_url, avatar_emoji, accent, weekly_goal, member, is_admin, notify, streak_reminder, reminder_hour, quiet_start, quiet_end";
+const PROFILE_COLS = "id, display_name, avatar_url, avatar_emoji, accent, weekly_goal, member, is_admin, notify, streak_reminder, reminder_hour, quiet_start, quiet_end, tour_done";
 export const INVITE_KEY = "sb-invite";
 const SIDEBAR_KEY = "sb-sidebar";
 
-const NAV: { href: string; icon: IconName; label: string; mobile: string | null }[] = [
+const NAV: { href: string; icon: IconName; label: string; mobile: string | null; admin?: boolean }[] = [
   { href: "/home", icon: "home", label: "Home", mobile: "Home" },
   { href: "/timer", icon: "timer", label: "Focus timer", mobile: "Focus" },
   { href: "/room", icon: "room", label: "Study call", mobile: null },
@@ -48,6 +50,7 @@ const NAV: { href: string; icon: IconName; label: string; mobile: string | null 
   { href: "/leaderboard", icon: "trophy", label: "Leaderboard", mobile: null },
   { href: "/progress", icon: "chart", label: "Progress", mobile: null },
   { href: "/profile", icon: "user", label: "Profile", mobile: null },
+  { href: "/theme", icon: "image", label: "Squad theme", mobile: null, admin: true },
 ];
 
 type Me = { session: Session; profile: Profile; name: string; reloadProfile: () => Promise<void>; buddies: Buddy[] };
@@ -371,8 +374,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const name = profile.display_name || session.user.email?.split("@")[0] || "friend";
 
+  const nav = NAV.filter((n) => !n.admin || profile.is_admin);
+
   return (
     <Ctx.Provider value={{ session, profile, name, reloadProfile, buddies: everyone }}>
+     <SquadThemeProvider enabled>
+      <Wallpaper />
       <div className="flex min-h-screen">
         <aside
           className={`sticky top-0 hidden h-screen shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r-[1.5px] border-line bg-surface transition-[width] duration-200 md:flex ${mini ? "w-[84px] px-3 py-5" : "w-64 p-5"}`}
@@ -392,7 +399,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
           <nav className="flex flex-col gap-0.5">
-            {NAV.map((n) => (
+            {nav.map((n) => (
               <Link
                 key={n.label}
                 href={n.href}
@@ -434,9 +441,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <main className="flex-1 px-5 pb-28 pt-4 sm:px-10 md:pb-10">{children}</main>
         </div>
 
-        <MobileNav path={path} unread={unread} />
-        <Tour name={name} />
+        <MobileNav path={path} unread={unread} nav={nav} />
+        <Tour name={name} userId={session.user.id} doneOnAccount={profile.tour_done} />
       </div>
+     </SquadThemeProvider>
     </Ctx.Provider>
   );
 }
@@ -445,9 +453,22 @@ function Badge({ n, className = "" }: { n: number; className?: string }) {
   return <span className={`grid h-5 min-w-5 place-items-center rounded-full bg-[#f05a5a] px-1.5 text-[11px] font-bold leading-none text-white ${className}`}>{n > 99 ? "99+" : n}</span>;
 }
 
-function MobileNav({ path, unread }: { path: string; unread: number }) {
+/** The admin's background behind every page, when she picks "Everywhere". Faded so pages stay readable. */
+function Wallpaper() {
+  const { site, background } = useSquadTheme();
+  const device = useDevicePrefs();
+  if (!background || site.scope !== "everywhere" || !device.wallpaper) return null;
+  return (
+    <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden>
+      <BackdropMedia media={background} />
+      <div className="absolute inset-0 bg-bg" style={{ opacity: 0.55 + site.dim * 0.4 }} />
+    </div>
+  );
+}
+
+function MobileNav({ path, unread, nav }: { path: string; unread: number; nav: typeof NAV }) {
   const [open, setOpen] = useState(false);
-  const extra = NAV.filter((n) => !n.mobile);
+  const extra = nav.filter((n) => !n.mobile);
   const inMore = extra.some((n) => n.href === path);
   return (
     <>
@@ -474,7 +495,7 @@ function MobileNav({ path, unread }: { path: string; unread: number }) {
         </div>
       )}
       <nav className="fixed inset-x-3 bottom-3 z-40 flex justify-around rounded-full border-[1.5px] border-line bg-surface/95 p-1.5 shadow-lg backdrop-blur md:hidden">
-        {NAV.filter((n) => n.mobile).map((n) => (
+        {nav.filter((n) => n.mobile).map((n) => (
           <Link key={n.label} href={n.href} onClick={() => setOpen(false)} className={`relative flex flex-1 flex-col items-center rounded-full py-1.5 text-[11px] font-bold ${path === n.href ? "bg-soft text-accent-ink" : "text-muted"}`}>
             <Icon name={n.icon} size={22} />
             {n.mobile}
