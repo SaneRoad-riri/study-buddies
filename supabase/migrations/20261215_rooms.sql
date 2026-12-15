@@ -138,6 +138,7 @@ alter table public.subjects alter column room_id set default public.default_room
 alter table public.daily_quotes alter column room_id set default public.default_room(), alter column room_id set not null;
 alter table public.theme_media alter column room_id set default public.default_room(), alter column room_id set not null;
 alter table public.site_theme alter column room_id set not null;
+alter table public.site_theme drop constraint site_theme_id_check;
 alter table public.site_theme add constraint site_theme_room_key unique (room_id);
 create sequence public.site_theme_id_seq as smallint owned by public.site_theme.id;
 select setval('public.site_theme_id_seq', coalesce((select max(id) from public.site_theme), 1));
@@ -179,6 +180,7 @@ revoke all on public.room_join_attempts from anon, authenticated;
 drop policy "Members see profiles; everyone sees own" on public.profiles;
 create policy "see people in your rooms" on public.profiles for select to authenticated using (public.shares_room(id));
 grant update (current_room) on public.profiles to authenticated;
+grant update (room_id) on public.notes, public.decks, public.quizzes to authenticated;
 
 -- messages + reactions
 drop policy "members read" on public.messages;
