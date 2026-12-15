@@ -1,4 +1,5 @@
 // Helpers shared by quizzes, flashcards and notes.
+import { getRoomId } from "./room";
 import { ensureSubject } from "./subjects";
 import { supabase } from "./supabase";
 
@@ -19,7 +20,7 @@ export async function createQuiz(title: string, subject: string | null, question
     .map((q) => ({ prompt: (q.prompt ?? "").trim(), choices: (q.choices ?? []).map((c) => String(c).trim()).filter(Boolean), answer: q.answer }))
     .filter((q) => q.prompt && q.choices.length >= 2 && q.answer >= 0 && q.answer < q.choices.length);
   if (!clean.length) throw new Error("The AI didn't write any usable questions. Try again.");
-  const r = await supabase.from("quizzes").insert({ title: title.trim().slice(0, 120) || "Quiz", subject: await ensureSubject(subject ?? "") }).select("id").single();
+  const r = await supabase.from("quizzes").insert({ title: title.trim().slice(0, 120) || "Quiz", subject: await ensureSubject(subject ?? ""), room_id: getRoomId() }).select("id").single();
   if (r.error) throw new Error(r.error.message);
   const id = r.data.id as number;
   const r2 = await supabase.from("questions").insert(clean.map((q, i) => ({ ...q, quiz_id: id, position: i })));

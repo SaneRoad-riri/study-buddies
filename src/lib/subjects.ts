@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { getRoomId, onRoomChange } from "./room";
 import { supabase } from "./supabase";
 
 export type Subject = { id: number; name: string; created_by: string; color: string | null };
@@ -18,12 +19,15 @@ const emit = (s: Partial<State>) => {
 let started = false;
 
 async function load() {
+  const room = getRoomId();
+  if (!room) return;
   const { data: u } = await supabase.auth.getSession();
   const uid = u.session?.user.id;
   const [subs, mine] = await Promise.all([
-    supabase.from("subjects").select("id, name, created_by, color").order("name"),
+    supabase.from("subjects").select("id, name, created_by, color").eq("room_id", room).order("name"),
     uid ? supabase.from("profile_subjects").select("subject_id").eq("user_id", uid) : Promise.resolve({ data: [] as { subject_id: number }[] }),
   ]);
+  if (getRoomId() !== room) return;
   emit({
     all: ((subs.data ?? []) as Subject[]).sort((a, b) => a.name.localeCompare(b.name)),
     mine: new Set((mine.data ?? []).map((r) => r.subject_id)),
@@ -31,14 +35,29 @@ async function load() {
   });
 }
 
+let channel: ReturnType<typeof supabase.channel> | null = null;
+function listen() {
+  if (channel) supabase.removeChannel(channel);
+  const room = getRoomId();
+  channel = room
+    ? supabase
+        .channel(`subjects-list-${room}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "subjects", filter: `room_id=eq.${room}` }, () => load())
+        .subscribe()
+    : null;
+}
+
 function start() {
   if (started) return;
   started = true;
   load();
-  supabase
-    .channel("subjects-list")
-    .on("postgres_changes", { event: "*", schema: "public", table: "subjects" }, () => load())
-    .subscribe();
+  listen();
+  // each room has its own subjects
+  onRoomChange(() => {
+    emit({ all: [], mine: new Set(), ready: false });
+    load();
+    listen();
+  });
 }
 
 export function useSubjects() {
@@ -84,7 +103,7 @@ export async function ensureSubject(raw: string): Promise<string | null> {
   if (!name) return null;
   let found = state.all.find((s) => s.name.toLowerCase() === name.toLowerCase());
   if (!found) {
-    const { data } = await supabase.from("subjects").insert({ name }).select("id, name, created_by, color").single();
+    const { data } = await supabase.from("subjects").insert({ name, room_id: getRoomId() }).select("id, name, created_by, color").single();
     if (data) found = data as Subject;
     else {
       await load();

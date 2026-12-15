@@ -10,7 +10,7 @@ export const TOUR_EVENT = "sb-tour-open";
 export const openTour = () => window.dispatchEvent(new Event(TOUR_EVENT));
 
 const STEPS: { sticker: StickerId; icon?: IconName; title: string; text: string }[] = [
-  { sticker: "study", title: "Welcome to Study Buddies!", text: "This is your squad's study space. Here's a quick tour so you know where everything is." },
+  { sticker: "study", title: "Welcome to Study Buddies!", text: "This is your room's study space. You can make or join more rooms from the room name at the top. Here's a quick tour so you know where everything is." },
   { sticker: "done", icon: "timer", title: "Focus timer", text: "Start a pomodoro and every finished session counts toward your hours on the Leaderboard and Progress. Try Focus mode for a full-screen timer with no distractions." },
   { sticker: "break", icon: "room", title: "Study call", text: "See who's studying right now, who's on a break and who's asleep. Post what you're working on today and cheer each other on." },
   { sticker: "exam", icon: "cards", title: "Notes, flashcards and quizzes", text: "Share notes, review decks that bring back the cards you keep missing, and quiz each other. The AI can turn a PDF into notes, flashcards or a quiz." },

@@ -19,6 +19,8 @@ import {
   useDevicePrefs,
   useSquadTheme,
 } from "@/lib/squadTheme";
+import { useMembers } from "@/lib/data";
+import { useRooms } from "@/lib/room";
 import { supabase } from "@/lib/supabase";
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(n < 1024 * 1024 ? 2 : 1)} MB`;
@@ -95,7 +97,7 @@ function Uploader({ kind, onDone, label }: { kind: Media["kind"]; onDone: () => 
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const { media } = useSquadTheme();
+  const { media, roomId } = useSquadTheme();
 
   async function upload(files: FileList | null) {
     if (!files?.length) return;
@@ -108,12 +110,12 @@ function Uploader({ kind, onDone, label }: { kind: Media["kind"]; onDone: () => 
         if (used + p.blob.size > LIMITS.total) throw new Error(`Theme storage is almost full (${mb(used)} of ${mb(LIMITS.total)}). Delete an old background or song first.`);
         used += p.blob.size;
         setBusy(`Uploading ${file.name} (${mb(p.blob.size)})...`);
-        const path = `${kind}/${crypto.randomUUID()}.${p.ext}`;
+        const path = `${roomId}/${kind}/${crypto.randomUUID()}.${p.ext}`;
         const up = await supabase.storage.from(BUCKET).upload(path, p.blob, { contentType: p.mime, cacheControl: "31536000" });
         if (up.error) throw new Error(up.error.message);
         const base = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 80);
         const [title, artist] = kind === "music" && base.includes(" - ") ? base.split(" - ").reverse() : [base, ""];
-        const ins = await supabase.from("theme_media").insert({ kind, path, mime: p.mime, bytes: p.blob.size, title: title.trim().slice(0, 80), artist: artist.trim().slice(0, 80) });
+        const ins = await supabase.from("theme_media").insert({ room_id: roomId, kind, path, mime: p.mime, bytes: p.blob.size, title: title.trim().slice(0, 80), artist: artist.trim().slice(0, 80) });
         if (ins.error) {
           await supabase.storage.from(BUCKET).remove([path]);
           throw new Error(ins.error.message);
@@ -296,8 +298,11 @@ function Music() {
   );
 }
 
-function Quotes() {
-  const { quotes, reload } = useSquadTheme();
+function Quotes({ admin }: { admin: boolean }) {
+  const { quotes, reload, roomId } = useSquadTheme();
+  const { session } = useMe();
+  const members = useMembers();
+  const me = session.user.id;
   const [body, setBody] = useState("");
   const [author, setAuthor] = useState("");
   const [busy, setBusy] = useState(false);
@@ -307,7 +312,7 @@ function Quotes() {
   async function add(rows: { body: string; author: string }[]) {
     setBusy(true);
     setError("");
-    const { error } = await supabase.from("daily_quotes").insert(rows);
+    const { error } = await supabase.from("daily_quotes").insert(rows.map((q) => ({ ...q, room_id: roomId })));
     setBusy(false);
     if (error) return setError(error.message);
     setBody("");
@@ -318,7 +323,7 @@ function Quotes() {
   return (
     <section className="card p-6">
       <h2 className="flex items-center gap-2 font-display text-xl font-bold"><Icon name="quote" className="text-accent-ink" /> Daily quotes</h2>
-      <p className="text-sm text-muted">Everyone sees the same quote all day. The list goes round in order, one per day.</p>
+      <p className="text-sm text-muted">Everyone in the room can add quotes. The whole room sees the same one all day, and the list goes round in order, one per day. You can delete your own{admin ? ", and as an admin anyone's" : ""}.</p>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -334,7 +339,7 @@ function Quotes() {
       {quotes.length === 0 ? (
         <div className="mt-4 rounded-2xl bg-softer p-4 text-sm">
           <p className="text-muted">Until you add some, Mochi shows {STARTER_QUOTES.length} built-in study quotes.</p>
-          <button onClick={() => add(STARTER_QUOTES)} disabled={busy} className="mt-2 font-bold text-accent-ink underline underline-offset-2">Copy Mochi&apos;s quotes into my list so I can edit them</button>
+          {admin && <button onClick={() => add(STARTER_QUOTES)} disabled={busy} className="mt-2 font-bold text-accent-ink underline underline-offset-2">Copy Mochi&apos;s quotes into the list so you can edit them</button>}
         </div>
       ) : (
         <ul className="mt-4 divide-y-[1.5px] divide-line">
@@ -344,10 +349,11 @@ function Quotes() {
                 <p className="font-semibold">&ldquo;{q.body}&rdquo;</p>
                 <p className="text-xs text-muted">
                   {q.author || "No name"}
+                  {q.created_by && <> · added by {q.created_by === me ? "you" : members.get(q.created_by)?.display_name || "a friend"}</>}
                   {today.body === q.body && today.author === q.author && <span className="ml-2 rounded-full bg-soft px-2 py-0.5 font-bold text-accent-ink">Today</span>}
                 </p>
               </div>
-              <ConfirmDelete label="Delete quote" onDelete={async () => { await supabase.from("daily_quotes").delete().eq("id", q.id); await reload(); }} />
+              {(admin || q.created_by === me) && <ConfirmDelete label="Delete quote" onDelete={async () => { await supabase.from("daily_quotes").delete().eq("id", q.id); await reload(); }} />}
             </li>
           ))}
         </ul>
@@ -357,7 +363,7 @@ function Quotes() {
 }
 
 export function SquadThemePanel() {
-  const { profile } = useMe();
+  const { isRoomAdmin, room } = useRooms();
   const squad = useSquadTheme();
   const [draft, setDraftState] = useState<Partial<SiteTheme>>({});
   const [status, setStatus] = useState<"" | "saving" | "saved" | "error">("");
@@ -377,7 +383,7 @@ export function SquadThemePanel() {
 
   async function save() {
     setStatus("saving");
-    const { error } = await supabase.from("site_theme").update({ ...current, updated_at: new Date().toISOString() }).eq("id", 1);
+    const { error } = await supabase.from("site_theme").update({ ...current, updated_at: new Date().toISOString() }).eq("room_id", squad.roomId);
     if (error) {
       setError(error.message);
       setStatus("error");
@@ -390,10 +396,12 @@ export function SquadThemePanel() {
     setTimeout(() => setStatus(""), 2000);
   }
 
-  if (!profile.is_admin)
+  if (!isRoomAdmin)
     return (
       <div className="mx-auto max-w-3xl space-y-6">
-        <PageHeader title="Squad theme" subtitle="The admin picks the squad's background, music and quotes." />
+        <PageHeader title="Room quotes" subtitle={`Add quotes for everyone in ${room?.name ?? "the room"}. The owner and admins pick the background and music.`} />
+        <QuoteBanner site={squad.site} background={squad.background} quote={squad.quote} />
+        <Quotes admin={false} />
         <DeviceThemePrefs />
       </div>
     );
@@ -401,13 +409,13 @@ export function SquadThemePanel() {
   const bgBg = current.background_id ? squad.media.find((m) => m.id === current.background_id) ?? null : null;
   return (
     <div className="mx-auto max-w-4xl space-y-6 pb-24">
-      <PageHeader title="Squad theme" subtitle="Only you can change this. Everyone in the squad sees it." />
+      <PageHeader title="Room theme" subtitle={`Everyone in ${room?.name ?? "the room"} sees this. Only the owner and admins can change the look; anyone can add quotes.`} />
 
       <div className="z-20 space-y-3 sm:sticky sm:top-2">
         <QuoteBanner site={current} background={bgBg} quote={squad.quote} className="shadow-lg" />
         {dirty && (
           <div className="card flex flex-wrap items-center justify-between gap-3 px-4 py-3 shadow-lg">
-            <p className="text-sm font-semibold">Preview only. Save to show it to the squad.</p>
+            <p className="text-sm font-semibold">Preview only. Save to show it to the room.</p>
             <div className="flex gap-2">
               <button onClick={() => { setDraftState({}); preview(null); }} className="btn btn-ghost py-2">Undo</button>
               <button onClick={save} disabled={status === "saving"} className="btn btn-primary py-2 disabled:opacity-60">{status === "saving" ? "Saving..." : "Save for everyone"}</button>
@@ -421,7 +429,7 @@ export function SquadThemePanel() {
       <Backgrounds draft={current} setDraft={setDraft} />
       <Look draft={current} setDraft={setDraft} />
       <Music />
-      <Quotes />
+      <Quotes admin />
 
       <section className="card p-6">
         <div className="flex items-baseline justify-between text-sm font-bold">
@@ -431,7 +439,7 @@ export function SquadThemePanel() {
         <div className="mt-2 h-3 overflow-hidden rounded-full bg-softer">
           <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (used / LIMITS.total) * 100)}%` }} />
         </div>
-        <p className="mt-2 text-xs text-muted">The free plan has 1 GB for everything, note files included, and about 5 GB of downloads a month. Every friend downloads the background once, then their browser keeps it. Pictures are shrunk for you; for moving backgrounds, a short MP4 is much lighter than a GIF.</p>
+        <p className="mt-2 text-xs text-muted">Each room gets {mb(LIMITS.total)} for its theme, because every room on the site shares one free plan: 1 GB for everything and about 5 GB of downloads a month. Every friend downloads the background once, then their browser keeps it. Pictures are shrunk for you; for moving backgrounds, a short MP4 is much lighter than a GIF.</p>
       </section>
 
       <DeviceThemePrefs />

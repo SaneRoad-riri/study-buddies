@@ -1,5 +1,6 @@
 "use client";
 
+import { useRooms } from "@/lib/room";
 import { useEffect, useState } from "react";
 import { useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
@@ -9,7 +10,7 @@ import { Modal } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
 
 export function MySubjects() {
-  const { profile } = useMe();
+  const { isRoomAdmin, room } = useRooms();
   const subs = useSubjects();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,7 +30,7 @@ export function MySubjects() {
     <section id="subjects" className="card scroll-mt-6 p-6">
       <h2 className="font-display text-xl font-bold">My subjects</h2>
       <p className="mb-4 text-sm text-muted">
-        Tick the subjects you take. Notes, flashcards, quizzes and the schedule show these first. You can still switch to Everything.
+        Tick the subjects you take. Notes, flashcards, quizzes and the schedule show these first. You can still switch to Everything. Each room has its own list; this is {room?.name ?? "this room"}&apos;s.
       </p>
       <div className="flex flex-wrap gap-2">
         {subs.all.map((s) => {
@@ -57,7 +58,7 @@ export function MySubjects() {
         })}
         {subs.ready && subs.all.length === 0 && <p className="text-sm text-muted">No subjects yet. Add the first one below.</p>}
       </div>
-      <p className="mt-2 text-xs text-muted">Tap a subject to tick it. Tap the palette to change its color{profile.is_admin ? ", rename it or merge duplicates" : " or rename one you added"}.</p>
+      <p className="mt-2 text-xs text-muted">Tap a subject to tick it. Tap the palette to change its color{isRoomAdmin ? ", rename it or merge duplicates" : " or rename one you added"}.</p>
       <form onSubmit={add} className="mt-4 flex gap-2">
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Add a subject, like BIO 101" className="input flex-1" />
         <button disabled={busy || !name.trim()} className="btn btn-primary shrink-0 disabled:opacity-50"><Icon name="plus" size={17} /> Add</button>
@@ -82,9 +83,10 @@ export function MySubjects() {
 }
 
 function EditSubject({ subject, onClose }: { subject: Subject; onClose: () => void }) {
-  const { session, profile } = useMe();
+  const { session } = useMe();
+  const { isRoomAdmin } = useRooms();
   const subs = useSubjects();
-  const canEdit = subject.created_by === session.user.id || profile.is_admin;
+  const canEdit = subject.created_by === session.user.id || isRoomAdmin;
   const [name, setName] = useState(subject.name);
   const [into, setInto] = useState<number | "">("");
   const [busy, setBusy] = useState(false);
@@ -105,7 +107,7 @@ function EditSubject({ subject, onClose }: { subject: Subject; onClose: () => vo
   }
 
   if (!canEdit)
-    return <p className="text-sm text-muted">Only the person who added this subject, or the admin, can change it.</p>;
+    return <p className="text-sm text-muted">Only the person who added this subject, or a room admin, can change it.</p>;
 
   return (
     <div className="space-y-6">
@@ -122,7 +124,7 @@ function EditSubject({ subject, onClose }: { subject: Subject; onClose: () => vo
             />
           ))}
         </div>
-        <p className="mt-2 text-xs text-muted">Used on the calendar and on subject tags, for everyone.</p>
+        <p className="mt-2 text-xs text-muted">Used on the calendar and on subject tags, for everyone in the room.</p>
       </div>
 
       <form onSubmit={(e) => { e.preventDefault(); run(() => renameSubject(subject.id, name)); }}>
@@ -134,7 +136,7 @@ function EditSubject({ subject, onClose }: { subject: Subject; onClose: () => vo
         <p className="mt-2 text-xs text-muted">Every note, deck, quiz and event with this subject gets the new name.</p>
       </form>
 
-      {profile.is_admin && (
+      {isRoomAdmin && (
         <div>
           <p className="text-xs font-bold tracking-widest text-muted">MERGE A DUPLICATE</p>
           <div className="mt-2 flex gap-2">

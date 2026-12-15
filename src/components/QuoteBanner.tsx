@@ -7,18 +7,19 @@ import { Mascot } from "@/components/Mascot";
 import { TRACKS, loadPrefs, musicState, onMusicChange, toggleMusic } from "@/lib/sound";
 import { BackdropMedia, type Media, type SiteTheme, useDevicePrefs } from "@/lib/squadTheme";
 
-/** The squad's background with today's quote on top. Used on Home and as the admin's live preview. */
+/** The room's background with today's quote on top. Used on Home and as the admin's live preview. */
 export function QuoteBanner({
   site,
   background,
   quote,
-  adminLink = false,
+  editLabel,
   className = "",
 }: {
   site: SiteTheme;
   background: Media | null;
   quote: { body: string; author: string };
-  adminLink?: boolean;
+  /** Shows a pencil linking to the room theme page, with this label. */
+  editLabel?: string;
   className?: string;
 }) {
   const device = useDevicePrefs();
@@ -56,18 +57,18 @@ export function QuoteBanner({
               <button
                 onClick={() => toggleMusic(loadPrefs().musicVol)}
                 className={`inline-flex max-w-48 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${showBg ? "bg-white/20 backdrop-blur hover:bg-white/30" : "bg-surface hover:bg-soft"}`}
-                aria-label={music.playing ? "Pause squad music" : "Play squad music"}
+                aria-label={music.playing ? "Pause room music" : "Play room music"}
               >
                 <Icon name={music.playing ? "pause" : "music"} size={15} />
-                <span className="truncate">{music.playing && song ? song.title : "Squad music"}</span>
+                <span className="truncate">{music.playing && song ? song.title : "Room music"}</span>
               </button>
             )}
-            {adminLink && (
+            {editLabel && (
               <Link
                 href="/theme"
                 className={`grid size-8 place-items-center rounded-full transition ${showBg ? "bg-white/20 backdrop-blur hover:bg-white/30" : "bg-surface hover:bg-soft"}`}
-                aria-label="Edit squad theme"
-                title="Edit squad theme"
+                aria-label={editLabel}
+                title={editLabel}
               >
                 <Icon name="edit" size={15} />
               </Link>

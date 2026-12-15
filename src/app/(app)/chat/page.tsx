@@ -1,5 +1,6 @@
 "use client";
 
+import { getRoomId, useRooms } from "@/lib/room";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
@@ -8,7 +9,9 @@ import { CARD_META, CardView, type CardKind, type ChatCard, cleanCard } from "@/
 import { REACTIONS, REACTION_LABEL, Reaction, type ReactionId, STICKERS, STICKER_LABEL, Sticker, type StickerId, isReaction, isSticker } from "@/components/Stickers";
 import { LoadingList } from "@/components/ui";
 import { noteMemberIds, useMembers } from "@/lib/data";
+import { useNow } from "@/lib/presence";
 import { notifyChat } from "@/lib/push";
+import { agoText, fullTime } from "@/lib/time";
 import { READ_EVENT, chatReadBeforeOpen, noteChatRead } from "@/lib/unread";
 import { supabase } from "@/lib/supabase";
 
@@ -61,7 +64,13 @@ function joins(a: Message | undefined, b: Message | undefined) {
 
 const names = (list: string[]) => (list.length <= 2 ? list.join(" and ") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
 
-export default function Chat() {
+export default function ChatPage() {
+  const { roomId } = useRooms();
+  // a fresh chat for each room
+  return roomId ? <Chat key={roomId} roomId={roomId} /> : null;
+}
+
+function Chat({ roomId }: { roomId: string }) {
   const { session, buddies, name: myName } = useMe();
   const me = session.user.id;
   const members = useMembers();
@@ -98,6 +107,7 @@ export default function Chat() {
     supabase
       .from("messages")
       .select(COLS)
+      .eq("room_id", roomId)
       .order("created_at", { ascending: false })
       .limit(LIMIT)
       .then(({ data }) => {
@@ -109,15 +119,15 @@ export default function Chat() {
         setLoading(false);
       });
     supabase
-      .from("profiles")
-      .select("id, chat_read_at")
-      .eq("member", true)
+      .from("room_members")
+      .select("user_id, chat_read_at")
+      .eq("room_id", roomId)
       .then(({ data }) => {
-        if (alive) setReadAt(new Map((data ?? []).filter((p) => p.chat_read_at).map((p) => [p.id as string, p.chat_read_at as string])));
+        if (alive) setReadAt(new Map((data ?? []).filter((p) => p.chat_read_at).map((p) => [p.user_id as string, p.chat_read_at as string])));
       });
     const ch = supabase
       .channel(`chat-${Math.random().toString(36).slice(2)}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (p) => {
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `room_id=eq.${roomId}` }, (p) => {
         const m = p.new as Message;
         noteMemberIds([m.user_id]);
         setMsgs((cur) => (cur.some((x) => x.id === m.id) ? cur : [...cur, m].slice(-LIMIT * 2)));
@@ -128,7 +138,7 @@ export default function Chat() {
           return n;
         });
       })
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages" }, (p) => {
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages", filter: `room_id=eq.${roomId}` }, (p) => {
         const m = p.new as Message;
         setMsgs((cur) => cur.map((x) => (x.id === m.id ? { ...x, ...m } : x)));
       })
@@ -148,7 +158,7 @@ export default function Chat() {
 
     // "typing..." and "seen" travel over a light broadcast channel, nothing is stored for typing
     const lv = supabase
-      .channel("chat-live")
+      .channel(`chat-live-${roomId}`)
       .on("broadcast", { event: "typing" }, ({ payload }) => {
         const id = (payload as { id?: string }).id;
         if (id && id !== me) setTyping((t) => new Map(t).set(id, Date.now()));
@@ -169,7 +179,7 @@ export default function Chat() {
       supabase.removeChannel(ch);
       supabase.removeChannel(lv);
     };
-  }, [me]);
+  }, [me, roomId]);
 
   useEffect(() => {
     const sync = () => setLastRead(chatReadBeforeOpen());
@@ -199,8 +209,8 @@ export default function Chat() {
       if (document.visibilityState !== "visible") return;
       const at = new Date().toISOString();
       setReadAt((r) => new Map(r).set(me, at));
-      noteChatRead(at);
-      supabase.from("profiles").update({ chat_read_at: at }).eq("id", me).then(() => {});
+      noteChatRead(at, roomId);
+      supabase.from("room_members").update({ chat_read_at: at }).eq("room_id", roomId).eq("user_id", me).then(() => {});
       live.current?.send({ type: "broadcast", event: "seen", payload: { id: me, at } });
     };
     const t = setTimeout(mark, 600);
@@ -209,7 +219,7 @@ export default function Chat() {
       clearTimeout(t);
       document.removeEventListener("visibilitychange", mark);
     };
-  }, [loading, newest?.id, me]);
+  }, [loading, newest?.id, me, roomId]);
 
   // reactions for the loaded messages
   useEffect(() => {
@@ -243,7 +253,7 @@ export default function Chat() {
     setError("");
     const row: Record<string, unknown> = { body: "", sticker: id };
     if (replyTo) row.reply_to = replyTo.id;
-    const { data, error } = await supabase.from("messages").insert(row).select(COLS).single();
+    const { data, error } = await supabase.from("messages").insert({ ...row, room_id: roomId }).select(COLS).single();
     if (error) return setError("Couldn't send the sticker. Try again.");
     setReplyTo(null);
     stick.current = true;
@@ -420,7 +430,7 @@ export default function Chat() {
     setCard(null);
     stopTyping();
     stick.current = true;
-    const { data, error } = await supabase.from("messages").insert(row).select(COLS).single();
+    const { data, error } = await supabase.from("messages").insert({ ...row, room_id: roomId }).select(COLS).single();
     if (error) {
       setMsgs((cur) => cur.filter((x) => x.id !== tempId));
       setText(was.text);
@@ -496,7 +506,7 @@ export default function Chat() {
             <div className="grid h-full place-items-center text-center">
               <div>
                 <div className="floaty mx-auto w-fit"><Mascot size={72} mood="wow" /></div>
-                <p className="mt-3 font-display text-xl font-bold">Say hi to the squad</p>
+                <p className="mt-3 font-display text-xl font-bold">Say hi to the room</p>
                 <p className="text-muted">Messages here are only visible to your study group.</p>
               </div>
             </div>
@@ -833,10 +843,12 @@ export default function Chat() {
 function SquadPanel({ msgs }: { msgs: Message[] }) {
   const { session, buddies } = useMe();
   const members = useMembers();
+  const now = useNow();
   const live = new Map(buddies.map((b) => [b.key, b]));
   const people = [...members.values()].sort((a, b) => {
     const rank = (id: string) => (id === session.user.id ? 0 : live.get(id)?.status === "studying" ? 1 : live.has(id) ? 2 : 3);
-    return rank(a.id) - rank(b.id) || (a.display_name ?? "").localeCompare(b.display_name ?? "");
+    // offline friends: most recently seen first
+    return rank(a.id) - rank(b.id) || (rank(a.id) === 3 ? (b.last_seen ?? "").localeCompare(a.last_seen ?? "") : 0) || (a.display_name ?? "").localeCompare(b.display_name ?? "");
   });
   // Newest first, each item once even if it was shared more than once.
   const seenCards = new Set<string>();
@@ -851,13 +863,13 @@ function SquadPanel({ msgs }: { msgs: Message[] }) {
     })
     .slice(0, 6);
   return (
-    <aside className="hidden min-h-0 flex-col gap-4 overflow-y-auto lg:flex" aria-label="Squad">
+    <aside className="hidden min-h-0 flex-col gap-4 overflow-y-auto lg:flex" aria-label="Room">
       <div className="card p-4">
-        <p className="font-display text-lg font-bold">Squad</p>
+        <p className="font-display text-lg font-bold">People</p>
         <ul className="mt-3 space-y-3">
           {people.map((p) => {
             const b = live.get(p.id) ?? (p.id === session.user.id ? { status: "online" as const, subject: "" } : undefined);
-            const status = !b ? "Offline" : b.status === "studying" ? b.subject || "Studying" : b.status === "break" ? "On a break" : b.status === "idle" ? "Sleeping" : "Online";
+            const status = !b ? (p.last_seen ? `Last seen ${agoText(p.last_seen, now)}` : "Offline") : b.status === "studying" ? b.subject || "Studying" : b.status === "break" ? "On a break" : b.status === "idle" ? "Sleeping" : "Online";
             return (
               <li key={p.id} className="flex items-center gap-3">
                 <div className="relative">
@@ -870,7 +882,7 @@ function SquadPanel({ msgs }: { msgs: Message[] }) {
                 </div>
                 <div className="min-w-0">
                   <p className="truncate text-sm font-bold">{p.display_name || "Friend"}{p.id === session.user.id && <span className="font-semibold text-muted"> (you)</span>}</p>
-                  <p className={`flex items-center gap-1 truncate text-xs ${b?.status === "studying" ? "font-semibold text-accent-ink" : "text-muted"}`}>
+                  <p title={!b && p.last_seen ? fullTime(p.last_seen) : undefined} className={`flex items-center gap-1 truncate text-xs ${b?.status === "studying" ? "font-semibold text-accent-ink" : "text-muted"}`}>
                     {b?.status === "studying" && <Icon name="book" size={12} />}
                     {b?.status === "break" && <Icon name="coffee" size={12} />}
                     {status}
@@ -916,16 +928,16 @@ function SharePicker({ onPick, onClose }: { onPick: (c: ChatCard) => void; onClo
     (async () => {
       let rows: Pickable[] = [];
       if (tab === "note") {
-        const { data } = await supabase.from("notes").select("id, title, subject, updated_at").order("updated_at", { ascending: false }).limit(100);
+        const { data } = await supabase.from("notes").select("id, title, subject, updated_at").eq("room_id", getRoomId()!).order("updated_at", { ascending: false }).limit(100);
         rows = (data ?? []).map((n) => ({ kind: "note", id: n.id, title: n.title, sub: n.subject ?? undefined, when: n.updated_at }));
       } else if (tab === "deck") {
-        const { data } = await supabase.from("decks").select("id, title, subject, created_at, cards(count)").order("created_at", { ascending: false }).limit(100);
+        const { data } = await supabase.from("decks").select("id, title, subject, created_at, cards(count)").eq("room_id", getRoomId()!).order("created_at", { ascending: false }).limit(100);
         rows = (data ?? []).map((d) => {
           const n = (d.cards as unknown as { count: number }[])[0]?.count ?? 0;
           return { kind: "deck", id: d.id, title: d.title, sub: [d.subject, `${n} card${n === 1 ? "" : "s"}`].filter(Boolean).join(" · "), when: d.created_at };
         });
       } else if (tab === "quiz") {
-        const { data } = await supabase.from("quizzes").select("id, title, subject, created_at, questions(count)").order("created_at", { ascending: false }).limit(100);
+        const { data } = await supabase.from("quizzes").select("id, title, subject, created_at, questions(count)").eq("room_id", getRoomId()!).order("created_at", { ascending: false }).limit(100);
         rows = (data ?? []).map((z) => {
           const n = (z.questions as unknown as { count: number }[])[0]?.count ?? 0;
           return { kind: "quiz", id: z.id, title: z.title, sub: [z.subject, `${n} question${n === 1 ? "" : "s"}`].filter(Boolean).join(" · "), when: z.created_at };
@@ -933,7 +945,7 @@ function SharePicker({ onPick, onClose }: { onPick: (c: ChatCard) => void; onClo
       } else {
         const from = new Date();
         from.setDate(from.getDate() - 7);
-        const { data } = await supabase.from("events").select("id, title, kind, starts_at").gte("starts_at", from.toISOString()).order("starts_at").limit(100);
+        const { data } = await supabase.from("events").select("id, title, kind, starts_at").eq("room_id", getRoomId()!).gte("starts_at", from.toISOString()).order("starts_at").limit(100);
         rows = (data ?? []).map((e) => {
           const d = new Date(e.starts_at);
           return {

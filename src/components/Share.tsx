@@ -1,6 +1,7 @@
 "use client";
 
 // Sharing notes, decks, quizzes and events into the group chat as little cards.
+import { getRoomId } from "@/lib/room";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -38,7 +39,7 @@ export function cleanCard(c: ChatCard): ChatCard {
 export async function shareToChat(card: ChatCard, text = "") {
   const { data, error } = await supabase
     .from("messages")
-    .insert({ body: text.trim().slice(0, 2000), card: cleanCard(card) })
+    .insert({ body: text.trim().slice(0, 2000), card: cleanCard(card), room_id: getRoomId() })
     .select("id")
     .single();
   if (error) throw new Error("Couldn't share it. Check your connection and try again.");
@@ -157,7 +158,7 @@ function ShareSheet({ card, onClose }: { card: ChatCard; onClose: () => void }) 
         {state === "sent" ? (
           <div className="flex flex-col items-center py-2 text-center">
             <Mascot size={76} mood="happy" />
-            <p className="mt-3 font-display text-2xl font-bold">Shared with the squad</p>
+            <p className="mt-3 font-display text-2xl font-bold">Shared with the room</p>
             <p className="mt-1 text-sm text-muted">It&apos;s in the group chat now. Friends can open it right from there.</p>
             <div className="mt-5 w-full max-w-xs"><CardView card={card} preview /></div>
             <div className="mt-5 flex w-full gap-2">
@@ -171,7 +172,7 @@ function ShareSheet({ card, onClose }: { card: ChatCard; onClose: () => void }) 
               <span className="grid size-10 place-items-center rounded-2xl bg-softer text-accent-ink"><Icon name="share" size={22} /></span>
               <div className="min-w-0 flex-1">
                 <h2 className="font-display text-xl font-bold leading-tight">Share to chat</h2>
-                <p className="text-sm text-muted">Everyone in the squad will see it.</p>
+                <p className="text-sm text-muted">Everyone in this room will see it.</p>
               </div>
               <button type="button" onClick={onClose} className="grid size-9 place-items-center rounded-full text-muted hover:bg-softer" aria-label="Close">
                 <Icon name="close" size={18} />

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { CRITTERS } from "@/components/Critters";
 import { Icon } from "@/components/Icon";
@@ -9,71 +9,13 @@ import { MySubjects, Notifications } from "@/components/ProfileExtras";
 import { DeviceThemePrefs } from "@/components/SquadThemePanel";
 import { ThemePicker } from "@/components/ThemePicker";
 import { openTour } from "@/components/Tour";
+import { useRooms } from "@/lib/room";
 import { supabase } from "@/lib/supabase";
 
 
-function InviteBox() {
-  const [code, setCode] = useState<string | null>(null);
-  const [copied, setCopied] = useState("");
-  const [confirmNew, setConfirmNew] = useState(false);
-
-  useEffect(() => {
-    supabase.from("squad").select("invite_code").single().then(({ data }) => setCode(data?.invite_code ?? null));
-  }, []);
-
-  const link = code ? `${window.location.origin}/?invite=${code}` : "";
-  const message = code
-    ? `Come study with me on Study Buddies! We keep each other on track, log our hours, and see who studies the most each week.\n\nJoin here: ${link}\nInvite code: ${code}`
-    : "";
-
-  async function copy(text: string, what: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(what);
-      setTimeout(() => setCopied(""), 2000);
-    } catch {}
-  }
-
-  async function regenerate() {
-    const { data, error } = await supabase.rpc("new_invite_code");
-    if (!error) setCode(data as string);
-    setConfirmNew(false);
-  }
-
-  return (
-    <section className="card bg-soft p-6">
-      <h2 className="font-display text-xl font-bold">Invite friends</h2>
-      <p className="mt-1 text-sm text-ink/75">Only people with this code can join. Send them the link, or tell them the code after they sign in.</p>
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <span className="rounded-2xl bg-surface px-5 py-2.5 font-display text-2xl font-bold tracking-[0.3em]">{code ?? "······"}</span>
-        <button onClick={() => code && copy(code, "code")} className="btn btn-ghost py-2.5"><Icon name={copied === "code" ? "check" : "copy"} size={17} /> {copied === "code" ? "Copied" : "Copy code"}</button>
-        <button onClick={() => link && copy(link, "link")} className="btn btn-ghost py-2.5"><Icon name={copied === "link" ? "check" : "link"} size={17} /> {copied === "link" ? "Copied" : "Copy link"}</button>
-      </div>
-      {message && (
-        <div className="mt-4 rounded-2xl bg-surface p-4">
-          <p className="whitespace-pre-line text-sm">{message}</p>
-          <button onClick={() => copy(message, "msg")} className="btn btn-primary mt-3 py-2.5">
-            <Icon name={copied === "msg" ? "check" : "mail"} size={17} /> {copied === "msg" ? "Copied! Paste it in your group chat" : "Copy invite message"}
-          </button>
-        </div>
-      )}
-      <div className="mt-4 text-sm">
-        {confirmNew ? (
-          <span className="font-semibold">
-            The old code will stop working (people already in stay in).{" "}
-            <button onClick={regenerate} className="font-bold text-accent-ink underline">Make a new code</button>{" · "}
-            <button onClick={() => setConfirmNew(false)} className="text-muted underline">Cancel</button>
-          </span>
-        ) : (
-          <button onClick={() => setConfirmNew(true)} className="font-semibold text-muted underline">Code leaked? Make a new one</button>
-        )}
-      </div>
-    </section>
-  );
-}
-
 export default function ProfilePage() {
   const { session, profile, reloadProfile } = useMe();
+  const { room, isRoomAdmin } = useRooms();
   const [name, setName] = useState(profile.display_name ?? "");
   const [emoji, setEmoji] = useState<string | null>(profile.avatar_emoji);
   const [goalH, setGoalH] = useState(Math.round(profile.weekly_goal / 60));
@@ -105,7 +47,7 @@ export default function ProfilePage() {
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <h1 className="font-display text-3xl font-bold">Your profile</h1>
-        <p className="text-muted">This is how your friends see you on the leaderboard and in the study room.</p>
+        <p className="text-muted">This is how your friends see you on the leaderboard and in the study call, in every room.</p>
       </div>
 
       <form onSubmit={save} className="card space-y-7 p-6 sm:p-8">
@@ -177,18 +119,22 @@ export default function ProfilePage() {
 
       <DeviceThemePrefs />
 
-      {profile.is_admin && (
-        <Link href="/theme" className="card flex items-center gap-4 p-6 transition hover:border-accent">
-          <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-soft text-accent-ink"><Icon name="image" size={24} /></span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-display text-xl font-bold">Squad theme</span>
-            <span className="text-sm text-muted">Backgrounds, music and daily quotes for everyone. Only you can edit.</span>
-          </span>
-          <Icon name="chevRight" className="text-muted" />
-        </Link>
-      )}
-
-      {profile.is_admin && <InviteBox />}
+      <Link href="/rooms/settings" className="card flex items-center gap-4 p-6 transition hover:border-accent">
+        <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-soft text-accent-ink"><Icon name="room" size={24} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-display text-xl font-bold">{room?.name ?? "Your room"}</span>
+          <span className="text-sm text-muted">{isRoomAdmin ? "Invite link, password, people and roles." : "Who's in, and leaving the room."}</span>
+        </span>
+        <Icon name="chevRight" className="text-muted" />
+      </Link>
+      <Link href="/rooms" className="card flex items-center gap-4 p-6 transition hover:border-accent">
+        <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-soft text-accent-ink"><Icon name="plus" size={24} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-display text-xl font-bold">Rooms</span>
+          <span className="text-sm text-muted">Switch rooms, join friends with a link, or make your own.</span>
+        </span>
+        <Icon name="chevRight" className="text-muted" />
+      </Link>
 
       <div className="flex flex-wrap gap-2">
         <button onClick={openTour} className="btn btn-ghost w-full sm:w-auto"><Icon name="sparkle" size={18} /> Take the tour again</button>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRooms } from "@/lib/room";
 import { useMemo } from "react";
 import Link from "next/link";
 import { Avatar, useMe } from "@/components/AppShell";
@@ -14,7 +15,7 @@ import { useSubjects } from "@/lib/subjects";
 import { fmtMinutes, startOfWeek, streakFrom } from "@/lib/time";
 
 const TOOLS: { href: string; icon: IconName; title: string; text: string; bg: string }[] = [
-  { href: "/notes", icon: "notes", title: "Shared notes", text: "Reviewers, links and files from the squad.", bg: "bg-mint" },
+  { href: "/notes", icon: "notes", title: "Shared notes", text: "Reviewers, links and files from your room.", bg: "bg-mint" },
   { href: "/flashcards", icon: "cards", title: "Flashcards", text: "Make decks and flip through them.", bg: "bg-peach" },
   { href: "/quizzes", icon: "quiz", title: "Quizzes", text: "Quiz each other before the exam.", bg: "bg-softer" },
   { href: "/schedule", icon: "calendar", title: "Schedule", text: "Exam dates and study plans.", bg: "bg-butter" },
@@ -24,6 +25,7 @@ const TOOLS: { href: string; icon: IconName; title: string; text: string; bg: st
 
 export default function Home() {
   const { session, name, profile } = useMe();
+  const { roomId, isRoomAdmin } = useRooms();
   const week = useMemo(() => startOfWeek(), []);
   const since60 = useMemo(() => {
     const d = new Date();
@@ -31,13 +33,13 @@ export default function Home() {
     return d;
   }, []);
   const mine = useMySessions(session.user.id, since60);
-  const board = useLeaderboard(week);
+  const board = useLeaderboard(week, roomId);
   const today = useMemo(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
     return d;
   }, []);
-  const allEvents = useEvents(today, null);
+  const allEvents = useEvents(today, null, roomId);
   const subs = useSubjects();
   const squad = useSquadTheme();
   // home shows your own subjects (plus anything without a subject)
@@ -55,7 +57,7 @@ export default function Home() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      {squad.ready && <QuoteBanner site={squad.site} background={squad.background} quote={squad.quote} adminLink={profile.is_admin} className="mb-6" />}
+      {squad.ready && <QuoteBanner site={squad.site} background={squad.background} quote={squad.quote} editLabel={isRoomAdmin ? "Edit room theme" : "Add a quote"} className="mb-6" />}
       <section className="card relative overflow-hidden bg-soft p-8 sm:p-10">
         <div className="absolute -right-10 -top-10 size-48 rounded-full border-[24px] border-white/25" />
         <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
