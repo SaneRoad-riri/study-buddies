@@ -139,10 +139,12 @@ function DeckEditor({ deck, onDone, onClose }: { deck: Partial<Deck>; onDone: ()
       if (r.error) return (setBusy(false), setError(r.error.message));
       id = r.data.id;
     }
-    const rows = good.map((c, i) => ({ ...(c.id ? { id: c.id } : {}), deck_id: id, front: c.front.trim(), back: c.back.trim(), position: i }));
-    const olds = rows.filter((r) => "id" in r);
-    const news = rows.filter((r) => !("id" in r));
-    const r1 = olds.length ? await supabase.from("cards").upsert(olds) : { error: null };
+    const rows = good.map((c, i) => ({ id: c.id, deck_id: id, front: c.front.trim(), back: c.back.trim(), position: i }));
+    // card ids are made by the database, so existing cards are updated one by one (an upsert would try to write the id)
+    const olds = rows.filter((r) => r.id);
+    const news = rows.filter((r) => !r.id).map(({ id: _skip, ...r }) => r); // eslint-disable-line @typescript-eslint/no-unused-vars
+    const ups = await Promise.all(olds.map((r) => supabase.from("cards").update({ front: r.front, back: r.back, position: r.position }).eq("id", r.id!)));
+    const r1 = ups.find((u) => u.error) ?? { error: null };
     const r2 = r1.error ? r1 : news.length ? await supabase.from("cards").insert(news) : { error: null };
     if (r2.error) return (setBusy(false), setError(r2.error.message));
     onDone();
