@@ -70,7 +70,9 @@ export function loadRooms(userId: string, preferred?: string | null) {
       .map((r) => ({ ...(r.rooms as Omit<Room, "role">), role: r.role }))
       .sort((a, b) => a.name.localeCompare(b.name));
     const saved = typeof window !== "undefined" ? localStorage.getItem(ROOM_KEY) : null;
-    const pick = [state.currentId, preferred, saved].find((id) => id && rooms.some((r) => r.id === id)) ?? rooms[0]?.id ?? null;
+    // a chat notification opens /chat?room=ID: jump to that room
+    const fromUrl = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("room") : null;
+    const pick = [state.currentId, fromUrl, preferred, saved].find((id) => id && rooms.some((r) => r.id === id)) ?? rooms[0]?.id ?? null;
     emit({ rooms, currentId: pick, ready: true });
     if (pick) localStorage.setItem(ROOM_KEY, pick);
   });
