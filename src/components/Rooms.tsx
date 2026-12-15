@@ -1,11 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
-import { Field, Modal } from "@/components/ui";
+import { Field, Modal, SearchBox } from "@/components/ui";
 import {
   type FoundRoom,
   JOIN_MODES,
@@ -85,6 +84,7 @@ export function ShareWithRoom({ table, id, onDone, className = "" }: { table: "n
 export function RoomPicker({ mini = false, onNavigate }: { mini?: boolean; onNavigate?: () => void }) {
   const { rooms, room } = useRooms();
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState({ left: 0, top: 0 });
   const ref = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
@@ -110,7 +110,11 @@ export function RoomPicker({ mini = false, onNavigate }: { mini?: boolean; onNav
   return (
     <div ref={ref} className="relative">
       <button
-        onClick={() => setOpen((o) => !o)}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setPos({ left: r.right + 8, top: r.top });
+          setOpen((o) => !o);
+        }}
         aria-expanded={open}
         aria-haspopup="menu"
         title={mini ? room.name : undefined}
@@ -129,7 +133,7 @@ export function RoomPicker({ mini = false, onNavigate }: { mini?: boolean; onNav
         )}
       </button>
       {open && (
-        <div role="menu" className="card absolute left-0 top-full z-50 mt-2 w-72 p-2 shadow-xl">
+        <div role="menu" style={mini ? { left: pos.left, top: pos.top } : undefined} className={`card z-50 p-2 shadow-xl ${mini ? "fixed w-64" : "absolute left-0 right-0 top-full mt-2"}`}>
           <p className="px-2 pb-1 pt-1 text-[11px] font-bold tracking-widest text-muted">YOUR ROOMS</p>
           <div className="max-h-64 overflow-y-auto">
             {rooms.map((r) => (
@@ -297,10 +301,7 @@ function FindRooms({ onDone }: { onDone: () => void }) {
 
   return (
     <div>
-      <div className="relative">
-        <span className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-muted"><Icon name="eye" size={17} /></span>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search open and password rooms" className="input pl-10" aria-label="Search rooms" />
-      </div>
+<SearchBox value={q} onChange={setQ} placeholder="Search open and password rooms" />
       {error && !pw && <p className="mt-3 rounded-2xl bg-peach p-3 text-sm font-semibold">{error}</p>}
       <div className="mt-3 space-y-2">
         {list === null ? (
@@ -419,11 +420,5 @@ export function RoomsGate({ notice }: { notice?: string }) {
         </p>
       </div>
     </div>
-  );
-}
-
-export function RoomsLink() {
-  return (
-    <Link href="/rooms" className="btn btn-ghost"><Icon name="plus" size={18} /> Create or join a room</Link>
   );
 }
