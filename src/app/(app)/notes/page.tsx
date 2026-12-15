@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { ShareButton, useOpenParam } from "@/components/Share";
+import { PrivateTag, ShareWithRoom, Visibility, roomScope } from "@/components/Rooms";
+import { getRoomId, useRooms } from "@/lib/room";
 import { AiBox, SubjectPicker, Empty, Field, Loading, Modal, PageHeader, ScopeToggle, SearchBox, SubjectTag, timeAgo } from "@/components/ui";
 import { aiGenerate, saveDraft } from "@/lib/ai";
 import { createQuiz } from "@/lib/study";
@@ -16,6 +18,8 @@ import { supabase } from "@/lib/supabase";
 type Note = {
   id: number;
   author_id: string;
+  /** null = only the writer can see it */
+  room_id: string | null;
   title: string;
   subject: string | null;
   body: string;
@@ -109,6 +113,7 @@ function Editor({ note, onSaved, onClose }: { note: Partial<Note> | null; onSave
   const [body, setBody] = useState(note?.body ?? "");
   const [link, setLink] = useState(note?.file_url ?? "");
   const [removeOld, setRemoveOld] = useState(false);
+  const [isPrivate, setPrivate] = useState(note?.id ? note.room_id == null : false);
   const [ai, setAi] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiInfo, setAiInfo] = useState("");
@@ -157,6 +162,7 @@ function Editor({ note, onSaved, onClose }: { note: Partial<Note> | null; onSave
       file_url: url,
       file_name: url ? file_name : dropOld ? null : note?.file_name ?? null,
       file_path: dropOld ? null : note?.file_path ?? null,
+      room_id: isPrivate ? null : getRoomId(),
     };
     const res = note?.id
       ? await supabase.from("notes").update({ ...row, updated_at: new Date().toISOString() }).eq("id", note.id)
@@ -177,6 +183,7 @@ function Editor({ note, onSaved, onClose }: { note: Partial<Note> | null; onSave
       <Field label="Subject">
         <SubjectPicker value={subject} onChange={setSubject} />
       </Field>
+      <Visibility isPrivate={isPrivate} onChange={setPrivate} />
       {ai ? (
         <AiBox
           label="Turn messy text into clean notes"
@@ -278,7 +285,7 @@ function StudyFromNote({ note }: { note: Note }) {
         text += "\n\n" + f.text;
       }
       if (kind === "quiz") {
-        // one tap: write the quiz, save it for the squad, and start it
+        // one tap: write the quiz, save it for the room, and start it
         const r = await aiGenerate("quiz", text, 8);
         const id = await createQuiz(r.title || note.title, note.subject, r.questions);
         router.push(`/quizzes?open=${id}`);
@@ -300,7 +307,7 @@ function StudyFromNote({ note }: { note: Note }) {
         <button onClick={() => make("flashcards")} disabled={!!busy} className="btn btn-ghost bg-surface py-2 disabled:opacity-50"><Icon name="cards" size={16} /> {busy === "flashcards" ? "Making cards..." : "Make flashcards"}</button>
       </div>
       <p className="mt-2 text-xs text-muted">
-        Uses the note{note.file_url ? " and the linked PDF" : note.file_path && isReadable(note.file_name) ? " and the attached file" : ""}. The quiz is saved for the squad and starts right away (you can edit it later from Quizzes). Flashcards open in the editor first.
+        Uses the note{note.file_url ? " and the linked PDF" : note.file_path && isReadable(note.file_name) ? " and the attached file" : ""}. The quiz is saved for your room and starts right away (you can edit it later from Quizzes). Flashcards open in the editor first.
       </p>
       {error && <p className="mt-2 rounded-xl bg-peach p-2.5 text-sm font-semibold">{error}</p>}
     </div>
@@ -317,10 +324,13 @@ export default function NotesPage() {
   const [editing, setEditing] = useState<Partial<Note> | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
 
+  const { roomId, room } = useRooms();
+  const me = session.user.id;
   const load = useCallback(async () => {
-    const { data } = await supabase.from("notes").select("*").order("updated_at", { ascending: false }).limit(500);
+    if (!roomId) return;
+    const { data } = await supabase.from("notes").select("*").or(roomScope(roomId, "author_id", me)).order("updated_at", { ascending: false }).limit(500);
     setNotes((data as Note[]) ?? []);
-  }, []);
+  }, [roomId, me]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
@@ -366,14 +376,14 @@ export default function NotesPage() {
     <div className="mx-auto max-w-6xl">
       <PageHeader
         title="Shared notes"
-        subtitle="Everyone in the squad can read these. Only the writer can edit."
+        subtitle={`Everyone in ${room?.name ?? "your room"} can read these, unless you keep a note just for you. Only the writer can edit.`}
         action={<button onClick={() => setEditing({})} className="btn btn-primary"><Icon name="notes" size={18} /> New note</button>}
       />
 
       {notes === null ? (
         <Loading />
       ) : notes.length === 0 ? (
-        <Empty title="No notes yet" text="Share your first summary, reviewer or class notes with the squad." action={<button onClick={() => setEditing({})} className="btn btn-primary">Write a note</button>} />
+        <Empty title="No notes yet" text="Share your first summary, reviewer or class notes with your room." action={<button onClick={() => setEditing({})} className="btn btn-primary">Write a note</button>} />
       ) : (
         <>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -395,7 +405,10 @@ export default function NotesPage() {
                 <button key={n.id} onClick={() => setViewing(n)} className="card flex flex-col p-5 text-left transition hover:-translate-y-0.5 hover:border-accent">
                   <div className="flex items-start justify-between gap-2">
                     <SubjectTag subject={n.subject} />
-                    {(n.file_url || n.file_name) && <span className="text-muted" title={n.file_name || linkLabel(n.file_url!)}><Icon name="link" size={16} /></span>}
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {n.room_id == null && <PrivateTag />}
+                      {(n.file_url || n.file_name) && <span className="text-muted" title={n.file_name || linkLabel(n.file_url!)}><Icon name="link" size={16} /></span>}
+                    </span>
                   </div>
                   <p className="mt-2 line-clamp-2 font-display text-lg font-bold">{n.title}</p>
                   <p className="mt-1 line-clamp-3 flex-1 whitespace-pre-line text-sm text-muted">{n.body || (n.file_url ? `Linked: ${n.file_name || linkLabel(n.file_url)}` : n.file_name ? `Attachment: ${n.file_name}` : "")}</p>
@@ -417,7 +430,14 @@ export default function NotesPage() {
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
               <SubjectTag subject={viewing.subject} />
               <span>by {author(viewing.author_id)?.display_name || "Friend"} · {timeAgo(viewing.updated_at)}</span>
-              <ShareButton className="ml-auto" card={{ kind: "note", id: viewing.id, title: viewing.title, sub: [viewing.subject, `by ${author(viewing.author_id)?.display_name || "Friend"}`].filter(Boolean).join(" · ") }} />
+              {viewing.room_id == null ? (
+                <>
+                  <PrivateTag />
+                  {viewing.author_id === me && <ShareWithRoom table="notes" id={viewing.id} onDone={() => { setViewing({ ...viewing, room_id: getRoomId() }); load(); }} className="ml-auto px-3 py-1.5 text-xs" />}
+                </>
+              ) : (
+                <ShareButton className="ml-auto" card={{ kind: "note", id: viewing.id, title: viewing.title, sub: [viewing.subject, `by ${author(viewing.author_id)?.display_name || "Friend"}`].filter(Boolean).join(" · ") }} />
+              )}
             </div>
             {viewing.file_url && <LinkedFile url={viewing.file_url} name={viewing.file_name} />}
             {viewing.file_path && !viewing.file_url && (

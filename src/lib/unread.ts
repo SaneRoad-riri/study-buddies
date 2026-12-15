@@ -3,37 +3,42 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 
-// When you last had the chat open, as it was right before you opened it this time.
-// The chat uses it to draw the "New messages" line.
-let lastMarked: string | null | undefined; // undefined = not loaded yet
+// When you last had this room's chat open, as it was right before you opened it this time.
+// The chat uses it to draw the "New messages" line. Each room keeps its own marker (room_members.chat_read_at).
+let lastMarked: { room: string; at: string | null } | undefined; // undefined = not loaded yet
 let readBeforeOpen: string | null = null;
 export const READ_EVENT = "sb-chat-read-before";
 export const chatReadBeforeOpen = () => readBeforeOpen;
-export function noteChatRead(at: string) {
-  lastMarked = at;
+export function noteChatRead(at: string, room: string) {
+  lastMarked = { room, at };
 }
 
-/** Number of chat messages from others since you last opened the chat. */
-export function useUnread(userId: string | undefined, member: boolean, path: string) {
+async function readMarker(userId: string, room: string) {
+  const { data } = await supabase.from("room_members").select("chat_read_at").eq("room_id", room).eq("user_id", userId).maybeSingle();
+  return (data?.chat_read_at as string | null) ?? null;
+}
+
+/** Number of chat messages from others in the current room since you last opened its chat. */
+export function useUnread(userId: string | undefined, room: string | null, path: string) {
   const [count, setCount] = useState(0);
 
   useEffect(() => {
-    if (!userId || !member) return;
+    if (!userId || !room) return;
     let live = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCount(0);
     (async () => {
-      const { data: p } = await supabase.from("profiles").select("chat_read_at").eq("id", userId).single();
-      if (lastMarked === undefined) lastMarked = p?.chat_read_at ?? null;
-      if (!p?.chat_read_at || !live) return;
-      const { count: n } = await supabase
-        .from("messages")
-        .select("id", { count: "exact", head: true })
-        .gt("created_at", p.chat_read_at)
-        .neq("user_id", userId);
-      if (live && window.location.pathname !== "/chat") setCount(n ?? 0);
+      const at = await readMarker(userId, room);
+      if (!lastMarked || lastMarked.room !== room) lastMarked = { room, at };
+      if (!live) return;
+      let q = supabase.from("messages").select("id", { count: "exact", head: true }).eq("room_id", room).neq("user_id", userId);
+      if (at) q = q.gt("created_at", at);
+      const { count: n } = await q;
+      if (live && window.location.pathname !== "/chat") setCount(Math.min(n ?? 0, 999));
     })();
     const ch = supabase
-      .channel("unread-chat")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (e) => {
+      .channel(`unread-chat-${room}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `room_id=eq.${room}` }, (e) => {
         if ((e.new as { user_id: string }).user_id !== userId && window.location.pathname !== "/chat") setCount((c) => c + 1);
       })
       .subscribe();
@@ -41,26 +46,23 @@ export function useUnread(userId: string | undefined, member: boolean, path: str
       live = false;
       supabase.removeChannel(ch);
     };
-  }, [userId, member]);
+  }, [userId, room]);
 
   // opening the chat marks everything read (and again when you leave it)
   useEffect(() => {
-    if (path !== "/chat" || !userId) return;
+    if (path !== "/chat" || !userId || !room) return;
     const mark = () => {
       const at = new Date().toISOString();
-      lastMarked = at;
-      supabase.from("profiles").update({ chat_read_at: at }).eq("id", userId).then(() => {});
+      lastMarked = { room, at };
+      supabase.from("room_members").update({ chat_read_at: at }).eq("room_id", room).eq("user_id", userId).then(() => {});
     };
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setCount(0);
     let gone = false;
     (async () => {
-      if (lastMarked === undefined) {
-        const { data } = await supabase.from("profiles").select("chat_read_at").eq("id", userId).single();
-        if (lastMarked === undefined) lastMarked = data?.chat_read_at ?? null;
-      }
+      if (!lastMarked || lastMarked.room !== room) lastMarked = { room, at: await readMarker(userId, room) };
       if (gone) return;
-      readBeforeOpen = lastMarked ?? null;
+      readBeforeOpen = lastMarked.at;
       window.dispatchEvent(new Event(READ_EVENT));
       mark();
     })();
@@ -68,7 +70,7 @@ export function useUnread(userId: string | undefined, member: boolean, path: str
       gone = true;
       mark();
     };
-  }, [path, userId]);
+  }, [path, userId, room]);
 
   // "(3) Study Buddies" in the tab, except on the timer which shows its countdown
   useEffect(() => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRooms } from "@/lib/room";
 import { LoadingList } from "@/components/ui";
 
 import { useMemo, useState } from "react";
@@ -26,7 +27,7 @@ export default function LeaderboardPage() {
     () => (range === "today" ? startOfDay() : range === "week" ? startOfWeek() : new Date(0)),
     [range],
   );
-  const { rows, loading } = useLeaderboard(since);
+  const { rows, loading } = useLeaderboard(since, useRooms().roomId);
   const top = rows.filter((r) => r.minutes > 0).slice(0, 3);
   const podiumOrder = [1, 0, 2].filter((i) => top[i]);
   const max = Math.max(1, ...rows.map((r) => r.minutes));

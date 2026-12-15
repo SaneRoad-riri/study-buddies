@@ -1,5 +1,6 @@
 "use client";
 
+import { useRooms } from "@/lib/room";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useMe } from "@/components/AppShell";
@@ -108,7 +109,7 @@ function CallTile({ t, me, now }: { t: Tile; me: boolean; now: number }) {
 export default function CallPage() {
   const { session, profile, name, buddies } = useMe();
   const today = useMemo(() => startOfDay(), []);
-  const { rows } = useLeaderboard(today);
+  const { rows } = useLeaderboard(today, useRooms().roomId);
   const members = useMembers();
   const now = useNow();
   const me = session.user.id;

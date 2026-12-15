@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ShareButton, useOpenParam } from "@/components/Share";
+import { PrivateTag, ShareWithRoom, Visibility, roomScope } from "@/components/Rooms";
+import { getRoomId, useRooms } from "@/lib/room";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon, RankBadge } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
@@ -13,7 +15,7 @@ import { shuffle } from "@/lib/study";
 import { ensureSubject, useScope, useSubjects } from "@/lib/subjects";
 import { supabase } from "@/lib/supabase";
 
-type Quiz = { id: number; owner_id: string; title: string; subject: string | null; created_at: string; questions: { count: number }[]; draft?: Question[] };
+type Quiz = { id: number; owner_id: string; room_id?: string | null; title: string; subject: string | null; created_at: string; questions: { count: number }[]; draft?: Question[] };
 type Question = { prompt: string; choices: string[]; answer: number };
 type Attempt = { quiz_id: number; user_id: string; score: number; total: number };
 
@@ -29,6 +31,7 @@ function QuizEditor({ quiz, onDone, onClose }: { quiz: Partial<Quiz>; onDone: ()
   const [subject, setSubject] = useState(quiz.subject ?? "");
   const [qs, setQs] = useState<Question[]>(quiz.draft?.length ? quiz.draft : [blank()]);
   const [ai, setAi] = useState(false);
+  const [isPrivate, setPrivate] = useState(quiz.id ? quiz.room_id == null : false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -53,11 +56,11 @@ function QuizEditor({ quiz, onDone, onClose }: { quiz: Partial<Quiz>; onDone: ()
     setError("");
     let id = quiz.id;
     if (id) {
-      const r = await supabase.from("quizzes").update({ title: title.trim(), subject: await ensureSubject(subject) }).eq("id", id);
+      const r = await supabase.from("quizzes").update({ title: title.trim(), subject: await ensureSubject(subject), room_id: isPrivate ? null : getRoomId() }).eq("id", id);
       if (r.error) return (setBusy(false), setError(r.error.message));
       await supabase.from("questions").delete().eq("quiz_id", id);
     } else {
-      const r = await supabase.from("quizzes").insert({ title: title.trim(), subject: await ensureSubject(subject) }).select("id").single();
+      const r = await supabase.from("quizzes").insert({ title: title.trim(), subject: await ensureSubject(subject), room_id: isPrivate ? null : getRoomId() }).select("id").single();
       if (r.error) return (setBusy(false), setError(r.error.message));
       id = r.data.id;
     }
@@ -74,6 +77,7 @@ function QuizEditor({ quiz, onDone, onClose }: { quiz: Partial<Quiz>; onDone: ()
           <SubjectPicker value={subject} onChange={setSubject} />
         </Field>
       </div>
+      <Visibility isPrivate={isPrivate} onChange={setPrivate} />
 
       {ai ? (
         <AiBox
@@ -481,14 +485,17 @@ export default function QuizzesPage() {
   const [taking, setTaking] = useState<{ quiz: Quiz; questions: Question[]; key: number; plan?: Plan } | null>(null);
   const [confirmDel, setConfirmDel] = useState<number | null>(null);
 
+  const { roomId, room } = useRooms();
+  const me = session.user.id;
   const load = useCallback(async () => {
+    if (!roomId) return;
     const [a, b] = await Promise.all([
-      supabase.from("quizzes").select("id, owner_id, title, subject, created_at, questions(count)").order("created_at", { ascending: false }),
+      supabase.from("quizzes").select("id, owner_id, room_id, title, subject, created_at, questions(count)").or(roomScope(roomId, "owner_id", me)).order("created_at", { ascending: false }),
       supabase.from("quiz_attempts").select("quiz_id, user_id, score, total"),
     ]);
     setQuizzes((a.data as Quiz[]) ?? []);
     setAttempts((b.data as Attempt[]) ?? []);
-  }, []);
+  }, [roomId, me]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
@@ -529,7 +536,7 @@ export default function QuizzesPage() {
     <div className="mx-auto max-w-6xl">
       <PageHeader
         title="Quizzes"
-        subtitle="Make multiple-choice quizzes for the squad and see who gets the best score."
+        subtitle={`Make multiple-choice quizzes for ${room?.name ?? "your room"} and see who gets the best score. Keep any quiz just for you.`}
         action={<button onClick={() => setEditing({})} className="btn btn-primary"><Icon name="quiz" size={18} /> New quiz</button>}
       />
 
@@ -555,7 +562,10 @@ export default function QuizzesPage() {
                 <div key={z.id} className="card flex flex-col p-5">
                   <div className="flex items-start justify-between gap-2">
                     <SubjectTag subject={z.subject} />
-                    {best && <span className="rounded-full bg-mint px-2.5 py-0.5 text-xs font-bold">Your best {best.score}/{best.total}</span>}
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {z.room_id == null && <PrivateTag />}
+                      {best && <span className="rounded-full bg-mint px-2.5 py-0.5 text-xs font-bold">Your best {best.score}/{best.total}</span>}
+                    </span>
                   </div>
                   <p className="mt-2 line-clamp-2 font-display text-lg font-bold">{z.title}</p>
                   <p className="text-sm text-muted">{n} question{n === 1 ? "" : "s"} · {players} {players === 1 ? "person has" : "people have"} taken it</p>
@@ -565,7 +575,11 @@ export default function QuizzesPage() {
                   </div>
                   <button onClick={() => take(z)} disabled={!n} className="btn btn-primary mt-4 py-2 disabled:opacity-50"><Icon name="play" size={16} /> {best ? "Try again" : "Take quiz"}</button>
                   <div className="mt-3 flex items-center justify-end gap-3 text-xs font-bold text-muted">
-                    <ShareButton small className="mr-auto" card={{ kind: "quiz", id: z.id, title: z.title, sub: [z.subject, `${n} question${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ") }} />
+                    {z.room_id == null ? (
+                      <ShareWithRoom table="quizzes" id={z.id} onDone={load} className="mr-auto px-3 py-1.5 text-xs" />
+                    ) : (
+                      <ShareButton small className="mr-auto" card={{ kind: "quiz", id: z.id, title: z.title, sub: [z.subject, `${n} question${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ") }} />
+                    )}
                     {z.owner_id === session.user.id &&
                       (confirmDel === z.id ? (
                         <>

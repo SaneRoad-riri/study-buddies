@@ -1,5 +1,6 @@
 "use client";
 
+import { useRooms } from "@/lib/room";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
@@ -15,6 +16,7 @@ export function FocusWall({ compact = false }: { compact?: boolean }) {
   const { session, profile, name } = useMe();
   const me = session.user.id;
   const members = useMembers();
+  const { roomId } = useRooms();
   const [posts, setPosts] = useState<Post[]>([]);
   const [cheers, setCheers] = useState<Cheer[]>([]);
   const [text, setText] = useState("");
@@ -22,34 +24,35 @@ export function FocusWall({ compact = false }: { compact?: boolean }) {
   const since = useMemo(() => startOfDay().toISOString(), []);
 
   const load = useCallback(async () => {
-    const { data } = await supabase.from("focus_posts").select("id, user_id, body, done, created_at").gte("created_at", since).order("created_at");
+    if (!roomId) return;
+    const { data } = await supabase.from("focus_posts").select("id, user_id, body, done, created_at").eq("room_id", roomId).gte("created_at", since).order("created_at");
     const ps = (data ?? []) as Post[];
     setPosts(ps);
     if (ps.length) {
       const { data: c } = await supabase.from("focus_cheers").select("post_id, user_id").in("post_id", ps.map((p) => p.id));
       setCheers((c ?? []) as Cheer[]);
     } else setCheers([]);
-  }, [since]);
+  }, [since, roomId]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
     const ch = supabase
       .channel(`focus-wall-${Math.random().toString(36).slice(2)}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "focus_posts" }, () => load())
+      .on("postgres_changes", { event: "*", schema: "public", table: "focus_posts", filter: roomId ? `room_id=eq.${roomId}` : undefined }, () => load())
       .on("postgres_changes", { event: "*", schema: "public", table: "focus_cheers" }, () => load())
       .subscribe();
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [load]);
+  }, [load, roomId]);
 
   async function post(e: React.FormEvent) {
     e.preventDefault();
     const body = text.trim();
     if (!body) return;
     setBusy(true);
-    const { data } = await supabase.from("focus_posts").insert({ body: body.slice(0, 200) }).select("id, user_id, body, done, created_at").single();
+    const { data } = await supabase.from("focus_posts").insert({ body: body.slice(0, 200), room_id: roomId }).select("id, user_id, body, done, created_at").single();
     if (data) setPosts((p) => (p.some((x) => x.id === data.id) ? p : [...p, data as Post]));
     setText("");
     setBusy(false);

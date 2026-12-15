@@ -20,7 +20,7 @@ export type Media = {
   bytes: number;
   created_at: string;
 };
-export type Quote = { id: string; body: string; author: string; created_at: string };
+export type Quote = { id: string; body: string; author: string; created_at: string; created_by: string | null };
 export type SiteTheme = { background_id: string | null; scope: "home" | "everywhere"; dim: number; show_quote: boolean };
 
 export const DEFAULT_SITE: SiteTheme = { background_id: null, scope: "home", dim: 0.45, show_quote: true };
@@ -45,7 +45,7 @@ export const LIMITS = {
   gif: 6 * 1024 * 1024,
   video: 12 * 1024 * 1024,
   music: 12 * 1024 * 1024,
-  total: 400 * 1024 * 1024, // keep most of the 1 GB free for note files
+  total: 100 * 1024 * 1024, // per room: every room shares the 1 GB free plan
 };
 
 export function fileUrl(path: string) {
@@ -91,6 +91,7 @@ export function useDevicePrefs() {
 
 // ---------- shared state ----------
 type Squad = {
+  roomId: string;
   ready: boolean;
   site: SiteTheme;
   /** What's saved for everyone, without the admin's unsaved preview. */
@@ -106,7 +107,7 @@ type Squad = {
 const Ctx = createContext<Squad | null>(null);
 export const useSquadTheme = () => useContext(Ctx)!;
 
-export function SquadThemeProvider({ enabled, children }: { enabled: boolean; children: React.ReactNode }) {
+export function SquadThemeProvider({ roomId, children }: { roomId: string; children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [saved, setSaved] = useState<SiteTheme>(DEFAULT_SITE);
   const [draft, setDraft] = useState<Partial<SiteTheme> | null>(null);
@@ -116,29 +117,28 @@ export function SquadThemeProvider({ enabled, children }: { enabled: boolean; ch
 
   const reload = useCallback(async () => {
     const [t, m, q] = await Promise.all([
-      supabase.from("site_theme").select("background_id, scope, dim, show_quote").eq("id", 1).maybeSingle(),
-      supabase.from("theme_media").select("*").order("created_at"),
-      supabase.from("daily_quotes").select("*").order("created_at"),
+      supabase.from("site_theme").select("background_id, scope, dim, show_quote").eq("room_id", roomId).maybeSingle(),
+      supabase.from("theme_media").select("*").eq("room_id", roomId).order("created_at"),
+      supabase.from("daily_quotes").select("*").eq("room_id", roomId).order("created_at"),
     ]);
     if (t.data) setSaved(t.data as SiteTheme);
     if (m.data) setMedia(m.data as Media[]);
     if (q.data) setQuotes(q.data as Quote[]);
     setReady(true);
-  }, []);
+  }, [roomId]);
 
   useEffect(() => {
-    if (!enabled) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     reload();
     // the admin changed the look: everyone's open page follows along
     const ch = supabase
-      .channel("site-theme")
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "site_theme" }, () => reload())
+      .channel(`room-theme-${roomId}`)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "site_theme", filter: `room_id=eq.${roomId}` }, () => reload())
       .subscribe();
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [enabled, reload]);
+  }, [roomId, reload]);
 
   // feed the uploaded songs to the music player in Sounds, unless music is off on this device
   useEffect(() => {
@@ -158,7 +158,7 @@ export function SquadThemeProvider({ enabled, children }: { enabled: boolean; ch
   const background = media.find((x) => x.id === site.background_id && x.kind === "background") ?? null;
 
   return (
-    <Ctx.Provider value={{ ready, site, savedSite: saved, media, quotes, background, quote: todaysQuote(quotes), reload, preview: setDraft }}>
+    <Ctx.Provider value={{ roomId, ready, site, savedSite: saved, media, quotes, background, quote: todaysQuote(quotes), reload, preview: setDraft }}>
       {children}
     </Ctx.Provider>
   );

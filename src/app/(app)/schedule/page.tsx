@@ -1,5 +1,6 @@
 "use client";
 
+import { getRoomId, useRooms } from "@/lib/room";
 import { useCallback, useMemo, useState } from "react";
 import { ShareButton, useOpenParam } from "@/components/Share";
 import { Avatar, useMe } from "@/components/AppShell";
@@ -50,7 +51,7 @@ function EventEditor({ event, day, onClose }: { event: Partial<StudyEvent> | nul
     if (!title.trim()) return setError("Give it a name first.");
     setBusy(true);
     const row = { title: title.trim().slice(0, 120), kind, starts_at: new Date(`${date}T${time || "00:00"}`).toISOString(), note: note.trim() || null, subject: await ensureSubject(subject), color };
-    const { error } = event?.id ? await supabase.from("events").update(row).eq("id", event.id) : await supabase.from("events").insert(row);
+    const { error } = event?.id ? await supabase.from("events").update(row).eq("id", event.id) : await supabase.from("events").insert({ ...row, room_id: getRoomId() });
     setBusy(false);
     if (error) return setError(error.message);
     onClose();
@@ -150,6 +151,7 @@ function EventRow({ ev, onOpen }: { ev: StudyEvent; onOpen: (e: StudyEvent) => v
 
 export default function Schedule() {
   const { session } = useMe();
+  const { roomId } = useRooms();
   const members = useMembers();
   const [cursor, setCursor] = useState(() => {
     const d = new Date();
@@ -179,8 +181,8 @@ export default function Schedule() {
   const subs = useSubjects();
   const evColor = useEventColor();
   const [scope, setScope] = useScope();
-  const rawMonth = useEvents(gridStart, gridEnd);
-  const rawUpcoming = useEvents(today, null);
+  const rawMonth = useEvents(gridStart, gridEnd, roomId);
+  const rawUpcoming = useEvents(today, null, roomId);
   const inScope = (e: StudyEvent) => scope === "all" || !subs.hasMine || !e.subject || subs.isMine(e.subject) || e.owner_id === session.user.id;
   const month = { ...rawMonth, rows: rawMonth.rows.filter(inScope) };
   const upcoming = { ...rawUpcoming, rows: rawUpcoming.rows.filter(inScope) };
@@ -216,7 +218,7 @@ export default function Schedule() {
     <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader
         title="Schedule"
-        subtitle="Exams, deadlines and study dates for the whole squad."
+        subtitle="Exams, deadlines and study dates for everyone in the room."
         action={
           <button className="btn btn-primary" onClick={() => setEditing({ ev: null, day: picked })}>
             <Icon name="plus" size={18} /> Add event

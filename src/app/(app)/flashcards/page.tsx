@@ -1,5 +1,7 @@
 "use client";
 
+import { PrivateTag, ShareWithRoom, Visibility, roomScope } from "@/components/Rooms";
+import { getRoomId, useRooms } from "@/lib/room";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ShareButton, useOpenParam } from "@/components/Share";
 import { Avatar, useMe } from "@/components/AppShell";
@@ -13,7 +15,7 @@ import { type SplitId, SPLITS, parseCardList, shuffle } from "@/lib/study";
 import { ensureSubject, useScope, useSubjects } from "@/lib/subjects";
 import { supabase } from "@/lib/supabase";
 
-type Deck = { id: number; owner_id: string; title: string; subject: string | null; created_at: string; cards: { count: number }[]; draft?: { front: string; back: string }[]; paste?: boolean };
+type Deck = { id: number; owner_id: string; room_id: string | null; title: string; subject: string | null; created_at: string; cards: { count: number }[]; draft?: { front: string; back: string }[]; paste?: boolean };
 type Card = { id?: number; front: string; back: string };
 
 async function loadCards(deckId: number) {
@@ -101,6 +103,7 @@ function DeckEditor({ deck, onDone, onClose }: { deck: Partial<Deck>; onDone: ()
   const [cards, setCards] = useState<Card[]>(deck.draft?.length ? deck.draft : deck.paste ? [] : [{ front: "", back: "" }, { front: "", back: "" }]);
   const [ai, setAi] = useState(false);
   const [paste, setPaste] = useState(!!deck.paste);
+  const [isPrivate, setPrivate] = useState(deck.id ? deck.room_id == null : false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -126,13 +129,13 @@ function DeckEditor({ deck, onDone, onClose }: { deck: Partial<Deck>; onDone: ()
     let id = deck.id;
     const subj = await ensureSubject(subject);
     if (id) {
-      const r = await supabase.from("decks").update({ title: title.trim(), subject: subj }).eq("id", id);
+      const r = await supabase.from("decks").update({ title: title.trim(), subject: subj, room_id: isPrivate ? null : getRoomId() }).eq("id", id);
       if (r.error) return (setBusy(false), setError(r.error.message));
       const keep = good.filter((c) => c.id).map((c) => c.id!);
       const del = supabase.from("cards").delete().eq("deck_id", id);
       await (keep.length ? del.not("id", "in", `(${keep.join(",")})`) : del);
     } else {
-      const r = await supabase.from("decks").insert({ title: title.trim(), subject: subj }).select("id").single();
+      const r = await supabase.from("decks").insert({ title: title.trim(), subject: subj, room_id: isPrivate ? null : getRoomId() }).select("id").single();
       if (r.error) return (setBusy(false), setError(r.error.message));
       id = r.data.id;
     }
@@ -153,6 +156,8 @@ function DeckEditor({ deck, onDone, onClose }: { deck: Partial<Deck>; onDone: ()
           <SubjectPicker value={subject} onChange={setSubject} />
         </Field>
       </div>
+
+      <Visibility isPrivate={isPrivate} onChange={setPrivate} />
 
       {paste && !hasCards && <PasteImport onAdd={addPasted} onClose={() => setPaste(false)} />}
 
@@ -453,12 +458,14 @@ export default function FlashcardsPage() {
   const [scope, setScope] = useScope();
   const [confirmDel, setConfirmDel] = useState<number | null>(null);
 
+  const { roomId, room } = useRooms();
   const load = useCallback(async () => {
-    const { data } = await supabase.from("decks").select("id, owner_id, title, subject, created_at, cards(count)").order("created_at", { ascending: false });
+    if (!roomId) return;
+    const { data } = await supabase.from("decks").select("id, owner_id, room_id, title, subject, created_at, cards(count)").or(roomScope(roomId, "owner_id", session.user.id)).order("created_at", { ascending: false });
     setDecks((data as Deck[]) ?? []);
     const { data: due } = await supabase.rpc("my_deck_due");
     setDueMap(new Map(((due ?? []) as { deck_id: number; due: number }[]).map((r) => [r.deck_id, Number(r.due)])));
-  }, []);
+  }, [roomId, session.user.id]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
@@ -499,7 +506,7 @@ export default function FlashcardsPage() {
     <div className="mx-auto max-w-6xl">
       <PageHeader
         title="Flashcards"
-        subtitle="Make decks, flip through them, or quiz yourself. Everyone can study every deck."
+        subtitle={`Make decks, flip through them, or quiz yourself. Shared decks are for everyone in ${room?.name ?? "the room"}; private ones only you see.`}
         action={
           <div className="flex flex-wrap gap-2">
             <button onClick={() => setEditing({ paste: true })} className="btn btn-ghost"><Icon name="copy" size={18} /> Import a list</button>
@@ -528,7 +535,10 @@ export default function FlashcardsPage() {
               return (
                 <div key={d.id} className="card relative flex flex-col p-5">
                   <div className="absolute -top-1.5 left-5 right-5 h-3 rounded-t-xl border-[1.5px] border-b-0 border-line bg-softer" aria-hidden />
-                  <SubjectTag subject={d.subject} />
+                  <div className="flex items-start justify-between gap-2">
+                    <SubjectTag subject={d.subject} />
+                    {d.room_id == null && <PrivateTag />}
+                  </div>
                   <p className="mt-2 line-clamp-2 font-display text-lg font-bold">{d.title}</p>
                   <p className="text-sm text-muted">
                     {n} card{n === 1 ? "" : "s"}
@@ -543,7 +553,11 @@ export default function FlashcardsPage() {
                     <button onClick={() => start(d, "quiz")} disabled={n < 4} title={n < 4 ? "Needs at least 4 cards" : ""} className="btn btn-ghost flex-1 py-2 disabled:opacity-50"><Icon name="quiz" size={16} /> Quiz me</button>
                   </div>
                   <div className="mt-3 flex items-center justify-end gap-3 text-xs font-bold text-muted">
-                    <ShareButton small className="mr-auto" card={{ kind: "deck", id: d.id, title: d.title, sub: [d.subject, `${n} card${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ") }} />
+                    {d.room_id == null ? (
+                      <ShareWithRoom table="decks" id={d.id} onDone={load} className="mr-auto px-3 py-1.5 text-xs" />
+                    ) : (
+                      <ShareButton small className="mr-auto" card={{ kind: "deck", id: d.id, title: d.title, sub: [d.subject, `${n} card${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ") }} />
+                    )}
                     {mine &&
                       (confirmDel === d.id ? (
                         <>

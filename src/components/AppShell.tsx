@@ -11,6 +11,8 @@ import { ModeToggle } from "@/components/ThemePicker";
 import { Tour } from "@/components/Tour";
 import { useSession } from "@/lib/auth";
 import { markSeen, noteMemberIds } from "@/lib/data";
+import { RoomPicker, RoomsGate, codeFrom } from "@/components/Rooms";
+import { joinRoom, loadRooms, useRooms, useRoomsLive } from "@/lib/room";
 import { AWAY_AFTER, type Buddy, type MyStatus, TIMER_EVENT, readMyStatus } from "@/lib/presence";
 import { registerSW } from "@/lib/push";
 import { supabase } from "@/lib/supabase";
@@ -33,9 +35,10 @@ export type Profile = {
   quiet_start: number | null;
   quiet_end: number | null;
   tour_done: boolean;
+  current_room: string | null;
 };
 
-const PROFILE_COLS = "id, display_name, avatar_url, avatar_emoji, accent, weekly_goal, member, is_admin, notify, streak_reminder, reminder_hour, quiet_start, quiet_end, tour_done";
+const PROFILE_COLS = "id, display_name, avatar_url, avatar_emoji, accent, weekly_goal, member, is_admin, notify, streak_reminder, reminder_hour, quiet_start, quiet_end, tour_done, current_room";
 export const INVITE_KEY = "sb-invite";
 const SIDEBAR_KEY = "sb-sidebar";
 
@@ -51,7 +54,7 @@ const NAV: { href: string; icon: IconName; label: string; mobile: string | null;
   { href: "/leaderboard", icon: "trophy", label: "Leaderboard", mobile: null },
   { href: "/progress", icon: "chart", label: "Progress", mobile: null },
   { href: "/profile", icon: "user", label: "Profile", mobile: null },
-  { href: "/theme", icon: "image", label: "Squad theme", mobile: null, admin: true },
+  { href: "/theme", icon: "image", label: "Room theme", mobile: null },
 ];
 
 type Me = { session: Session; profile: Profile; name: string; reloadProfile: () => Promise<void>; buddies: Buddy[] };
@@ -92,72 +95,6 @@ export function Avatar({
   );
 }
 
-function JoinSquad({ onJoined }: { onJoined: () => Promise<void> }) {
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  const tryJoin = useCallback(
-    async (c: string) => {
-      setBusy(true);
-      setError("");
-      const { data, error } = await supabase.rpc("join_squad", { code: c });
-      if (error || !data) {
-        localStorage.removeItem(INVITE_KEY);
-        setError(error ? error.message : "That code doesn't match. Ask your friend for the latest one!");
-        setBusy(false);
-        return;
-      }
-      localStorage.removeItem(INVITE_KEY);
-      await onJoined();
-    },
-    [onJoined],
-  );
-
-  // came from an invite link? join automatically
-  useEffect(() => {
-    const saved = localStorage.getItem(INVITE_KEY);
-    if (saved) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setCode(saved);
-      tryJoin(saved);
-    }
-  }, [tryJoin]);
-
-  return (
-    <div className="grid min-h-screen place-items-center p-5">
-      <div className="card w-full max-w-md p-8 text-center">
-        <div className="floaty mx-auto w-fit"><Mascot size={80} mood="wow" /></div>
-        <h1 className="mt-4 font-display text-3xl font-bold">Got an invite code?</h1>
-        <p className="mt-2 text-muted">Study Buddies is just for our squad. Ask a friend who&apos;s already in for the code or their invite link.</p>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            tryJoin(code);
-          }}
-          className="mt-6 space-y-3"
-        >
-          <input
-            value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-            placeholder="ABC123"
-            maxLength={12}
-            className="input text-center font-display text-2xl font-bold tracking-[0.3em]"
-            autoFocus
-          />
-          <button disabled={busy || !code.trim()} className="btn btn-primary w-full disabled:opacity-60">
-            {busy ? "Checking..." : "Join the squad"}
-          </button>
-        </form>
-        {error && <p className="mt-3 rounded-2xl bg-peach p-3 text-sm font-semibold">{error}</p>}
-        <button onClick={() => supabase.auth.signOut()} className="mt-6 text-sm font-semibold text-muted underline">
-          Use a different Google account
-        </button>
-      </div>
-    </div>
-  );
-}
-
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const path = usePathname();
@@ -168,7 +105,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const saved = useRef<string | null>(null);
   const userId = session?.user.id;
   const [buddies, setBuddies] = useState<Buddy[]>([]);
-  const unread = useUnread(userId, !!profile?.member, path);
+  const rooms = useRooms();
+  const roomId = rooms.roomId;
+  const unread = useUnread(userId, roomId, path);
+  const [inviteNote, setInviteNote] = useState("");
   const [mini, setMini] = useState(() => typeof window !== "undefined" && localStorage.getItem(SIDEBAR_KEY) === "mini");
   const toggleMini = () => {
     setMini((m) => {
@@ -201,21 +141,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     reloadProfile();
   }, [reloadProfile]);
 
+  // Your rooms. Came from an invite link? Join that room first (and open it).
+  const gotProfile = !!profile;
+  const preferredRoom = profile?.current_room ?? null;
+  useEffect(() => {
+    if (!userId || !gotProfile) return;
+    (async () => {
+      const code = localStorage.getItem(INVITE_KEY);
+      if (code) {
+        localStorage.removeItem(INVITE_KEY);
+        const r = await joinRoom({ code: codeFrom(code) });
+        if (!r.error) return;
+        setInviteNote(`That invite link didn't work: ${r.error}`);
+      }
+      await loadRooms(userId, preferredRoom);
+    })();
+  }, [userId, gotProfile]); // eslint-disable-line react-hooks/exhaustive-deps
+  useRoomsLive(userId);
+
   // Remember the chosen color on the profile so friends see it on the leaderboard.
   useEffect(() => {
-    if (!userId || !profile?.member || saved.current === accent) return;
+    if (!userId || !profile || saved.current === accent) return;
     const t = setTimeout(() => {
       saved.current = accent;
       supabase.from("profiles").update({ accent }).eq("id", userId).then();
     }, 800);
     return () => clearTimeout(t);
-  }, [accent, userId, profile?.member]);
+  }, [accent, userId, profile]);
 
   // Tell the squad what you're doing (studying, on a break, online or sleeping) while the site is open.
   // The channel lives as long as the app is open. Phones (iOS Safari above all) kill the socket when the
   // tab is in the background or the screen locks, and the server forgets you then, so every time the
   // channel joins again we track again, and if it ends up closed we build a fresh one.
-  const isMember = !!profile?.member;
+  const isMember = !!roomId;
   const pName = profile?.display_name || "Friend";
   const pAvatar = profile?.avatar_url ?? null;
   const pEmoji = profile?.avatar_emoji ?? null;
@@ -225,6 +183,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [myStatus, setMyStatus] = useState<MyStatus>({ status: "online", subject: "", endAt: null });
   useEffect(() => {
     if (!userId || !isMember) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setBuddies([]); // a new room: forget the last room's people
     let alive = true;
     let ch: RealtimeChannel | null = null;
     let joined = false;
@@ -257,7 +217,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pushRef.current = push;
 
     const connect = () => {
-      const c = supabase.channel("squad", { config: { presence: { key: userId } } });
+      const c = supabase.channel(`room:${roomId}`, { config: { presence: { key: userId } } });
       ch = c;
       joined = false;
       c.on("presence", { event: "sync" }, () => {
@@ -345,7 +305,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       document.removeEventListener("visibilitychange", onVisible);
       if (ch) supabase.removeChannel(ch);
     };
-  }, [userId, isMember]);
+  }, [userId, isMember, roomId]);
 
   // Name, photo or color changed: tell the squad without rebuilding the channel.
   useEffect(() => {
@@ -372,30 +332,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       ) : (
-        <div className="flex min-h-screen" aria-busy="true" aria-label="Loading">
-          <div className="hidden w-64 shrink-0 flex-col gap-3 border-r-[1.5px] border-line bg-surface p-5 md:flex">
-            <div className="mb-4 flex items-center gap-2.5"><div className="rounded-2xl bg-softer p-1"><Mascot size={34} /></div><div className="skeleton h-5 w-28" /></div>
-            {Array.from({ length: 9 }, (_, i) => <div key={i} className="skeleton h-9 rounded-2xl" />)}
-          </div>
-          <div className="flex-1 space-y-5 px-5 pt-20 sm:px-10">
-            <div className="skeleton h-48 rounded-[1.5rem]" />
-            <div className="grid gap-4 sm:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-24 rounded-[1.5rem]" />)}</div>
-            <div className="skeleton h-64 rounded-[1.5rem]" />
-          </div>
-        </div>
+        <ShellSkeleton />
       )
     );
   }
 
-  if (!profile.member) return <JoinSquad onJoined={reloadProfile} />;
+  if (!rooms.ready) return <ShellSkeleton />;
+  if (!rooms.room) return <RoomsGate notice={inviteNote} />;
 
   const name = profile.display_name || session.user.email?.split("@")[0] || "friend";
 
-  const nav = NAV.filter((n) => !n.admin || profile.is_admin);
+  const nav = NAV.filter((n) => !n.admin || rooms.isRoomAdmin);
 
   return (
     <Ctx.Provider value={{ session, profile, name, reloadProfile, buddies: everyone }}>
-     <SquadThemeProvider enabled>
+     <SquadThemeProvider key={roomId} roomId={roomId!}>
       <Wallpaper />
       <div className="flex min-h-screen">
         <aside
@@ -415,6 +366,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Icon name="sidebar" size={20} />
             </button>
           </div>
+          <div className="mb-4"><RoomPicker mini={mini} /></div>
           <nav className="flex flex-col gap-0.5">
             {nav.map((n) => (
               <Link
@@ -444,10 +396,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex items-center gap-3 px-5 pt-5 sm:px-10">
-            <Link href="/home" className="flex items-center gap-2 md:hidden">
-              <Mascot size={34} />
-              <span className="font-display text-lg font-bold">study buddies</span>
-            </Link>
+            <div className="min-w-0 max-w-[62vw] md:hidden"><RoomPicker /></div>
             <div className="ml-auto flex items-center gap-2">
               <ModeToggle />
               <Link href="/profile" aria-label="Your profile" className="rounded-full transition hover:scale-105">
@@ -530,5 +479,21 @@ function MobileNav({ path, unread, nav }: { path: string; unread: number; nav: t
         </button>
       </nav>
     </>
+  );
+}
+
+function ShellSkeleton() {
+  return (
+    <div className="flex min-h-screen" aria-busy="true" aria-label="Loading">
+      <div className="hidden w-64 shrink-0 flex-col gap-3 border-r-[1.5px] border-line bg-surface p-5 md:flex">
+        <div className="mb-4 flex items-center gap-2.5"><div className="rounded-2xl bg-softer p-1"><Mascot size={34} /></div><div className="skeleton h-5 w-28" /></div>
+        {Array.from({ length: 9 }, (_, i) => <div key={i} className="skeleton h-9 rounded-2xl" />)}
+      </div>
+      <div className="flex-1 space-y-5 px-5 pt-20 sm:px-10">
+        <div className="skeleton h-48 rounded-[1.5rem]" />
+        <div className="grid gap-4 sm:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-24 rounded-[1.5rem]" />)}</div>
+        <div className="skeleton h-64 rounded-[1.5rem]" />
+      </div>
+    </div>
   );
 }
