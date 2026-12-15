@@ -4,6 +4,26 @@
 -- Written to stay compatible with the previous site build: room_id defaults to your current room,
 -- profiles.member stays true for anyone in a room, and join_squad/new_invite_code still work.
 
+-- ---------------------------------------------------------------- backup
+-- A copy of every table this migration changes, kept in a schema the site can't read.
+create schema if not exists backup_20261215;
+revoke all on schema backup_20261215 from public, anon, authenticated;
+create table backup_20261215.profiles as table public.profiles;
+create table backup_20261215.squad as table public.squad;
+create table backup_20261215.messages as table public.messages;
+create table backup_20261215.message_reactions as table public.message_reactions;
+create table backup_20261215.events as table public.events;
+create table backup_20261215.focus_posts as table public.focus_posts;
+create table backup_20261215.focus_cheers as table public.focus_cheers;
+create table backup_20261215.notes as table public.notes;
+create table backup_20261215.decks as table public.decks;
+create table backup_20261215.quizzes as table public.quizzes;
+create table backup_20261215.subjects as table public.subjects;
+create table backup_20261215.profile_subjects as table public.profile_subjects;
+create table backup_20261215.daily_quotes as table public.daily_quotes;
+create table backup_20261215.theme_media as table public.theme_media;
+create table backup_20261215.site_theme as table public.site_theme;
+
 -- ---------------------------------------------------------------- tables
 create table public.rooms (
   id uuid primary key default gen_random_uuid(),
@@ -181,6 +201,8 @@ drop policy "Members see profiles; everyone sees own" on public.profiles;
 create policy "see people in your rooms" on public.profiles for select to authenticated using (public.shares_room(id));
 grant update (current_room) on public.profiles to authenticated;
 grant update (room_id) on public.notes, public.decks, public.quizzes to authenticated;
+-- also fixes an older gap: editing a note's file link was refused
+grant update (file_url) on public.notes to authenticated;
 
 -- messages + reactions
 drop policy "members read" on public.messages;
