@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Avatar, useMe } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
-import { RoomBadge } from "@/components/Rooms";
+import { ROOM_COLORS, ROOM_ICONS, RoomBadge, roomInitials } from "@/components/Rooms";
 import { Field, Modal, PageHeader } from "@/components/ui";
 import { type Member, useMembers } from "@/lib/data";
-import { JOIN_MODES, type JoinMode, MAX_MEMBERS, deleteRoom, inviteLink, leaveRoom, roomCall, useRooms } from "@/lib/room";
+import { JOIN_MODES, type JoinMode, MAX_MEMBERS, deleteRoom, inviteLink, leaveRoom, roomCall, saveRoomLook, useRooms } from "@/lib/room";
 import { supabase } from "@/lib/supabase";
 
 function InviteBox({ roomId, roomName }: { roomId: string; roomName: string }) {
@@ -70,22 +70,176 @@ function InviteBox({ roomId, roomName }: { roomId: string; roomName: string }) {
   );
 }
 
+/** A square, 256px WebP of the middle of the picture (about 10-30 KB). */
+async function squarePhoto(file: File): Promise<Blob> {
+  if (!file.type.startsWith("image/")) throw new Error("Pick a picture (JPG, PNG, WebP or HEIC).");
+  const bmp = await createImageBitmap(file).catch(() => {
+    throw new Error("Couldn't open that picture. Try a JPG or PNG.");
+  });
+  const side = Math.min(bmp.width, bmp.height);
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  c.getContext("2d")!.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 256, 256);
+  bmp.close();
+  const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/webp", 0.85));
+  if (!blob) throw new Error("Couldn't save that picture.");
+  return blob;
+}
+
+function RoomLookEditor() {
+  const { room } = useRooms();
+  const r = room!;
+  const input = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState(r.name);
+  const [color, setColor] = useState<string | null>(r.color);
+  const [icon, setIcon] = useState<string | null>(r.icon);
+  // photo: keep the saved one, remove it, or a new picture waiting to upload
+  const [photo, setPhoto] = useState<{ kind: "saved" } | { kind: "none" } | { kind: "new"; blob: Blob; url: string }>(r.photo_path ? { kind: "saved" } : { kind: "none" });
+  const [status, setStatus] = useState<"" | "saving" | "saved">("");
+  const [error, setError] = useState("");
+
+  useEffect(() => () => void (photo.kind === "new" && URL.revokeObjectURL(photo.url)), [photo]);
+
+  const shown = color ?? (r.color || null);
+  const preview = { name: name.trim() || r.name, color: shown, icon, photo_path: photo.kind === "saved" ? r.photo_path : null };
+  const previewUrl = photo.kind === "new" ? photo.url : undefined;
+  const dirty = name.trim() !== r.name || color !== r.color || icon !== r.icon || photo.kind === "new" || (photo.kind === "none" && !!r.photo_path);
+
+  async function pick(files: FileList | null) {
+    const f = files?.[0];
+    if (input.current) input.current.value = "";
+    if (!f) return;
+    setError("");
+    try {
+      const blob = await squarePhoto(f);
+      setPhoto({ kind: "new", blob, url: URL.createObjectURL(blob) });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't use that picture.");
+    }
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setStatus("saving");
+    setError("");
+    let path = photo.kind === "saved" ? r.photo_path : null;
+    if (photo.kind === "new") {
+      path = `${r.id}/logo/${crypto.randomUUID()}.webp`;
+      const up = await supabase.storage.from("theme").upload(path, photo.blob, { contentType: "image/webp", cacheControl: "31536000" });
+      if (up.error) {
+        setStatus("");
+        return setError(`Couldn't upload the photo: ${up.error.message}`);
+      }
+    }
+    const res = await saveRoomLook(r.id, { name, color, icon, photo_path: path });
+    if (res.error) {
+      if (photo.kind === "new" && path) await supabase.storage.from("theme").remove([path]);
+      setStatus("");
+      return setError(res.error);
+    }
+    // the old photo isn't used anymore
+    if (r.photo_path && r.photo_path !== path) await supabase.storage.from("theme").remove([r.photo_path]);
+    setPhoto(path ? { kind: "saved" } : { kind: "none" });
+    setStatus("saved");
+    setTimeout(() => setStatus(""), 2000);
+  }
+
+  const hasPhoto = photo.kind === "new" || (photo.kind === "saved" && !!r.photo_path);
+
+  return (
+    <form onSubmit={save} className="card space-y-5 p-6">
+      <h2 className="font-display text-xl font-bold">Name, photo and color</h2>
+      <div className="flex flex-wrap items-center gap-5 rounded-2xl bg-softer p-4">
+        <RoomBadge room={preview} photoUrl={previewUrl} size={88} />
+        <div className="min-w-0 flex-1 space-y-2">
+          <p className="truncate font-display text-lg font-bold">{preview.name}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <input ref={input} type="file" accept="image/*" className="hidden" onChange={(e) => pick(e.target.files)} />
+            <button type="button" onClick={() => input.current?.click()} className="btn btn-ghost whitespace-nowrap py-2 text-sm">
+              <Icon name="image" size={16} /> {hasPhoto ? "Change photo" : "Upload a photo"}
+            </button>
+            {hasPhoto && (
+              <button type="button" onClick={() => setPhoto({ kind: "none" })} className="btn btn-ghost whitespace-nowrap py-2 text-sm text-red-500">
+                <Icon name="trash" size={16} /> Remove
+              </button>
+            )}
+          </div>
+          <p className="text-xs text-muted">{hasPhoto ? "The photo shows instead of the logo. It's cropped to a square." : "No photo? Pick a logo and a color below."}</p>
+        </div>
+      </div>
+      <Field label="Room name">
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required className="input" />
+      </Field>
+      <Field label="Color">
+        <div className="flex flex-wrap items-center gap-2">
+          {ROOM_COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => setColor(c)}
+              aria-label={`Color ${c}`}
+              aria-pressed={shown === c}
+              className={`grid size-9 place-items-center rounded-full text-white ring-offset-2 ring-offset-[var(--surface)] transition ${shown === c ? "ring-2 ring-ink" : "hover:scale-110"}`}
+              style={{ background: c }}
+            >
+              {shown === c && <Icon name="check" size={16} />}
+            </button>
+          ))}
+          <label className={`relative grid size-9 cursor-pointer place-items-center overflow-hidden rounded-full border-[1.5px] border-line ${shown && !ROOM_COLORS.includes(shown) ? "ring-2 ring-ink ring-offset-2" : ""}`} title="Any color">
+            <span className="absolute inset-0" style={{ background: shown && !ROOM_COLORS.includes(shown) ? shown : "conic-gradient(#f87171,#facc15,#4ade80,#60a5fa,#c084fc,#f87171)" }} />
+            <input type="color" value={shown ?? "#7c6bd6"} onChange={(e) => setColor(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" aria-label="Pick any color" />
+          </label>
+        </div>
+      </Field>
+      <Field label="Logo" hint={hasPhoto ? "Shows when there's no photo, and as the photo's background while it loads." : undefined}>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setIcon(null)}
+            aria-pressed={!icon}
+            className={`grid size-11 place-items-center rounded-xl border-[1.5px] font-display text-sm font-bold transition ${!icon ? "border-accent bg-soft text-accent-ink" : "border-line hover:bg-softer"}`}
+            title="Initials"
+          >
+            {roomInitials(preview.name)}
+          </button>
+          {ROOM_ICONS.map((i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => setIcon(i)}
+              aria-pressed={icon === i}
+              aria-label={`Logo: ${i}`}
+              className={`grid size-11 place-items-center rounded-xl border-[1.5px] transition ${icon === i ? "border-accent bg-soft text-accent-ink" : "border-line hover:bg-softer"}`}
+            >
+              <Icon name={i} size={22} />
+            </button>
+          ))}
+        </div>
+      </Field>
+      {error && <p className="rounded-2xl bg-peach p-3 text-sm font-semibold">{error}</p>}
+      <div className="flex items-center gap-3">
+        <button disabled={!dirty || status === "saving" || !name.trim()} className="btn btn-primary disabled:opacity-50">{status === "saving" ? "Saving..." : "Save look"}</button>
+        {status === "saved" && <span className="font-bold text-accent-ink">Saved! Everyone in the room sees it now.</span>}
+      </div>
+    </form>
+  );
+}
+
 function Details() {
   const { room } = useRooms();
-  const [name, setName] = useState(room!.name);
   const [description, setDescription] = useState(room!.description ?? "");
   const [mode, setMode] = useState<JoinMode>(room!.join_mode);
   const [password, setPassword] = useState("");
   const [status, setStatus] = useState<"" | "saving" | "saved">("");
   const [error, setError] = useState("");
   const needsPassword = mode === "password" && room!.join_mode !== "password";
-  const dirty = name.trim() !== room!.name || description.trim() !== (room!.description ?? "") || mode !== room!.join_mode || !!password;
+  const dirty = description.trim() !== (room!.description ?? "") || mode !== room!.join_mode || !!password;
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setStatus("saving");
     setError("");
-    const r = await roomCall("update_room", { room: room!.id, room_name: name, room_description: description, mode, pass: mode === "password" && password ? password : null });
+    const r = await roomCall("update_room", { room: room!.id, room_name: room!.name, room_description: description, mode, pass: mode === "password" && password ? password : null });
     if (r.error) {
       setStatus("");
       return setError(r.error);
@@ -97,10 +251,7 @@ function Details() {
 
   return (
     <form onSubmit={save} className="card space-y-5 p-6">
-      <h2 className="font-display text-xl font-bold">Room details</h2>
-      <Field label="Room name">
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required className="input" />
-      </Field>
+      <h2 className="font-display text-xl font-bold">Description and joining</h2>
       <Field label="Short description" hint="Shows in Find rooms. Optional.">
         <input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={160} className="input" placeholder="BSN 3rd year, med-surg and pharma" />
       </Field>
@@ -124,7 +275,7 @@ function Details() {
       )}
       {error && <p className="rounded-2xl bg-peach p-3 text-sm font-semibold">{error}</p>}
       <div className="flex items-center gap-3">
-        <button disabled={!dirty || status === "saving" || !name.trim()} className="btn btn-primary disabled:opacity-50">{status === "saving" ? "Saving..." : "Save changes"}</button>
+        <button disabled={!dirty || status === "saving"} className="btn btn-primary disabled:opacity-50">{status === "saving" ? "Saving..." : "Save changes"}</button>
         {status === "saved" && <span className="font-bold text-accent-ink">Saved!</span>}
       </div>
     </form>
@@ -266,9 +417,10 @@ export default function RoomSettingsPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex items-center gap-4">
-        <RoomBadge name={room.name} size={56} />
+        <RoomBadge room={room} size={56} />
         <PageHeader title={room.name} subtitle={room.description || (isRoomAdmin ? "Change the room, invite people and manage who's in." : "Who's in this room.")} />
       </div>
+      {isRoomAdmin && <RoomLookEditor key={room.id} />}
       {isRoomAdmin && <InviteBox key={room.id} roomId={room.id} roomName={room.name} />}
       {isRoomAdmin && <Details key={room.id + room.name + room.join_mode} />}
       {!isRoomAdmin && (

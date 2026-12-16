@@ -309,6 +309,7 @@ const PATHS = {
 } as const;
 
 export type IconName = keyof typeof PATHS;
+export const isIconName = (n: string): n is IconName => Object.prototype.hasOwnProperty.call(PATHS, n);
 
 export function Icon({ name, size = 20, className, ...rest }: { name: IconName; size?: number } & SVGProps<SVGSVGElement>) {
   return (
