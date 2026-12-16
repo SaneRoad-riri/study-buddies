@@ -151,7 +151,7 @@ const examChoices = (n: number) => [...new Set([Math.ceil(n / 2), n, Math.ceil(n
 function Opt({ on, icon, title, text, onClick }: { on: boolean; icon: "target" | "clock"; title: string; text: string; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={on} className={`flex items-start gap-3 rounded-2xl border-[1.5px] p-4 text-left transition ${on ? "border-accent bg-softer" : "border-line bg-surface hover:border-accent"}`}>
-      <span className={`grid size-10 shrink-0 place-items-center rounded-full ${on ? "bg-accent text-white" : "bg-softer text-accent-ink"}`}><Icon name={icon} size={20} /></span>
+      <span className={`grid size-10 shrink-0 place-items-center rounded-full ${on ? "bg-accent text-on-accent" : "bg-softer text-accent-ink"}`}><Icon name={icon} size={20} /></span>
       <span>
         <span className="block font-display text-lg font-bold">{title}</span>
         <span className="block text-sm text-muted">{text}</span>
@@ -177,7 +177,7 @@ function StartSheet({ quiz, count, tookBefore, onStart }: { quiz: Quiz; count: n
           <p className="text-sm font-bold">Time limit</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {opts.map((m) => (
-              <button key={m} type="button" onClick={() => setMinutes(m)} className={`rounded-full px-4 py-1.5 text-sm font-bold ${minutes === m ? "bg-accent text-white" : "bg-softer text-accent-ink"}`}>
+              <button key={m} type="button" onClick={() => setMinutes(m)} className={`rounded-full px-4 py-1.5 text-sm font-bold ${minutes === m ? "bg-accent text-on-accent" : "bg-softer text-accent-ink"}`}>
                 {m} min
               </button>
             ))}
@@ -349,7 +349,7 @@ function QuizSession({ quiz, questions, plan: firstPlan, onExit, onSaved }: { qu
                   key={p}
                   onClick={() => setPos(p)}
                   aria-label={`Question ${p + 1}${answers[p] !== null ? ", answered" : ""}`}
-                  className={`grid size-7 place-items-center rounded-full text-xs font-bold transition ${p === pos ? "bg-accent text-white" : answers[p] !== null ? "bg-soft text-accent-ink" : "bg-surface text-muted ring-[1.5px] ring-line"}`}
+                  className={`grid size-7 place-items-center rounded-full text-xs font-bold transition ${p === pos ? "bg-accent text-on-accent" : answers[p] !== null ? "bg-soft text-accent-ink" : "bg-surface text-muted ring-[1.5px] ring-line"}`}
                 >
                   {p + 1}
                 </button>

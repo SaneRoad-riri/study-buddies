@@ -3,6 +3,8 @@
 /* Every color is derived from one --accent, so any color the user picks works. */
 :root {
   --accent: #7c6bd6;
+  /* Text on accent-filled things. Set from JS to white or dark ink, whichever reads better. */
+  --on-accent: #ffffff;
   --paper: #fbf9f5;
   --card: #ffffff;
   --ink: #26232e;
@@ -11,7 +13,7 @@
   --surface-2: color-mix(in oklab, var(--accent) 5%, var(--card));
   --soft: color-mix(in oklab, var(--accent) 22%, var(--card));
   --softer: color-mix(in oklab, var(--accent) 12%, var(--card));
-  --accent-ink: color-mix(in oklab, var(--accent) 70%, var(--ink));
+  --accent-ink: color-mix(in oklab, var(--accent) 52%, var(--ink));
   --text: var(--ink);
   --muted: color-mix(in oklab, var(--ink) 63%, var(--card));
   --line: color-mix(in oklab, var(--ink) 12%, var(--card));
@@ -39,6 +41,7 @@
   --color-softer: var(--softer);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
+  --color-on-accent: var(--on-accent);
   --color-ink: var(--text);
   --color-muted: var(--muted);
   --color-line: var(--line);
@@ -95,7 +98,7 @@ body {
 }
 .btn-primary {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   box-shadow: 0 4px 0 color-mix(in oklab, var(--accent) 70%, black);
 }
 .btn-primary:hover {

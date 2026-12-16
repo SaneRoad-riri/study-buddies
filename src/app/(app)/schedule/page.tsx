@@ -283,7 +283,7 @@ export default function Schedule() {
                     isPicked ? "border-accent bg-soft" : "border-transparent hover:bg-softer"
                   } ${out ? "opacity-40" : ""}`}
                 >
-                  <span className={`grid size-6 place-items-center self-start rounded-full text-xs font-bold ${isToday ? "bg-accent text-white" : ""}`}>{d.getDate()}</span>
+                  <span className={`grid size-6 place-items-center self-start rounded-full text-xs font-bold ${isToday ? "bg-accent text-on-accent" : ""}`}>{d.getDate()}</span>
                   <span className="mt-0.5 hidden space-y-0.5 sm:block">
                     {evs.slice(0, 2).map((e) => (
                       <span

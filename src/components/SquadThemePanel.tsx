@@ -199,7 +199,7 @@ function Backgrounds({ draft, setDraft }: { draft: SiteTheme; setDraft: (p: Part
                 <img src={fileUrl(m.path)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />
               )}
               {draft.background_id === m.id && (
-                <span className="absolute left-2 top-2 grid size-6 place-items-center rounded-full bg-accent text-white"><Icon name="check" size={14} /></span>
+                <span className="absolute left-2 top-2 grid size-6 place-items-center rounded-full bg-accent text-on-accent"><Icon name="check" size={14} /></span>
               )}
             </button>
             <div className="flex items-center justify-between gap-1 bg-surface px-2.5 py-1.5">
@@ -276,7 +276,7 @@ function Music() {
                 <button
                   onClick={() => (idx >= 0 && state.index === idx ? toggleMusic(loadPrefs().musicVol) : idx >= 0 && playTrack(idx, loadPrefs().musicVol))}
                   disabled={idx < 0}
-                  className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-white disabled:opacity-40"
+                  className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-on-accent disabled:opacity-40"
                   aria-label={playing ? "Pause" : "Play"}
                   title={idx < 0 ? "Squad music is off on this device" : undefined}
                 >

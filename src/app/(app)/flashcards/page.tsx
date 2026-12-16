@@ -48,7 +48,7 @@ function PasteImport({ onAdd, onClose }: { onAdd: (rows: Card[]) => void; onClos
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
         <span className="mr-1 text-xs font-bold text-muted">Split on</span>
         {SPLITS.map((x) => (
-          <button key={x.id} type="button" onClick={() => setHow(x.id)} className={`whitespace-pre rounded-full px-2.5 py-1 text-xs font-bold ${how === x.id ? "bg-accent text-white" : "bg-surface text-accent-ink"}`}>
+          <button key={x.id} type="button" onClick={() => setHow(x.id)} className={`whitespace-pre rounded-full px-2.5 py-1 text-xs font-bold ${how === x.id ? "bg-accent text-on-accent" : "bg-surface text-accent-ink"}`}>
             {x.id === "auto" && how === "auto" && text.trim() ? `Auto (${usedLabel})` : x.label}
           </button>
         ))}

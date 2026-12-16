@@ -69,7 +69,7 @@ function CallTile({ t, me, now }: { t: Tile; me: boolean; now: number }) {
           <span className="size-2 animate-pulse rounded-full" style={{ background: tint }} /> LIVE
         </span>
       )}
-      {me && <span className="absolute right-3 top-3 rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold text-white">you</span>}
+      {me && <span className="absolute right-3 top-3 rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold text-on-accent">you</span>}
 
       <div className={`relative ${t.state === "studying" ? "study-bob" : ""}`}>
         <Face t={t} size={92} />

@@ -129,7 +129,7 @@ export function Choice({ n, text, state, disabled, onClick }: { n: number; text:
   }[state];
   return (
     <button disabled={disabled} onClick={onClick} className={`flex w-full items-start gap-3 rounded-2xl border-[1.5px] px-4 py-3.5 text-left font-semibold transition ${look}`}>
-      <span className={`grid size-7 shrink-0 place-items-center rounded-full text-sm font-bold ${state === "chosen" ? "bg-accent text-white" : "bg-softer text-accent-ink"}`}>
+      <span className={`grid size-7 shrink-0 place-items-center rounded-full text-sm font-bold ${state === "chosen" ? "bg-accent text-on-accent" : "bg-softer text-accent-ink"}`}>
         {state === "right" ? <Icon name="check" size={14} /> : state === "wrong" ? <Icon name="close" size={14} /> : n}
       </span>
       <span className="whitespace-pre-wrap pt-0.5">{text}</span>

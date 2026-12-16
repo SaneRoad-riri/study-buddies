@@ -1,5 +1,6 @@
 "use client";
 
+import { readableOn } from "@/lib/theme";
 import { useRooms } from "@/lib/room";
 import { useEffect, useState } from "react";
 import { useMe } from "@/components/AppShell";
@@ -41,14 +42,16 @@ export function MySubjects() {
               <button
                 onClick={() => toggleMySubject(s.id, !on)}
                 aria-pressed={on}
-                className={`inline-flex items-center gap-1.5 py-1.5 pl-3.5 pr-2 text-sm font-bold ${on ? "text-white" : "text-muted hover:text-ink"}`}
+                className={`inline-flex items-center gap-1.5 py-1.5 pl-3.5 pr-2 text-sm font-bold ${on ? "" : "text-muted hover:text-ink"}`}
+                style={on ? { color: readableOn(c) } : undefined}
               >
                 {on ? <Icon name="check" size={14} /> : <span className="size-2.5 rounded-full" style={{ background: c }} />}
                 {s.name}
               </button>
               <button
                 onClick={() => setEditing(s)}
-                className={`mr-1 grid size-6 place-items-center rounded-full ${on ? "text-white/80 hover:bg-white/20" : "text-muted hover:bg-softer"}`}
+                className={`mr-1 grid size-6 place-items-center rounded-full ${on ? "opacity-80 hover:bg-white/20" : "text-muted hover:bg-softer"}`}
+                style={on ? { color: readableOn(c) } : undefined}
                 aria-label={`Edit ${s.name}`}
               >
                 <Icon name="palette" size={14} />

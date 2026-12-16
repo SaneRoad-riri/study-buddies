@@ -133,7 +133,7 @@ export function FocusWall({ compact = false }: { compact?: boolean }) {
                         ) : (
                           <button
                             onClick={() => cheer(p)}
-                            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold transition ${cheered ? "bg-accent text-white" : "bg-softer text-accent-ink hover:bg-soft"}`}
+                            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold transition ${cheered ? "bg-accent text-on-accent" : "bg-softer text-accent-ink hover:bg-soft"}`}
                           >
                             <Icon name="sparkle" size={13} /> {cheered ? "Cheered" : "Cheer"}{n > 0 ? ` ${n}` : ""}
                           </button>
