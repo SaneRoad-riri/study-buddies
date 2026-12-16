@@ -7,6 +7,7 @@ import { Icon } from "@/components/Icon";
 import Link from "next/link";
 import { MySubjects, Notifications } from "@/components/ProfileExtras";
 import { DeviceThemePrefs } from "@/components/SquadThemePanel";
+import { RoomBadge } from "@/components/Rooms";
 import { ThemePicker } from "@/components/ThemePicker";
 import { openTour } from "@/components/Tour";
 import { useRooms } from "@/lib/room";
@@ -120,10 +121,10 @@ export default function ProfilePage() {
       <DeviceThemePrefs />
 
       <Link href="/rooms/settings" className="card flex items-center gap-4 p-6 transition hover:border-accent">
-        <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-soft text-accent-ink"><Icon name="room" size={24} /></span>
+        {room ? <RoomBadge room={room} size={48} /> : <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-soft text-accent-ink"><Icon name="room" size={24} /></span>}
         <span className="min-w-0 flex-1">
           <span className="block font-display text-xl font-bold">{room?.name ?? "Your room"}</span>
-          <span className="text-sm text-muted">{isRoomAdmin ? "Invite link, password, people and roles." : "Who's in, and leaving the room."}</span>
+          <span className="text-sm text-muted">{isRoomAdmin ? "Name, photo, color, invite link and people." : "Who's in, and leaving the room."}</span>
         </span>
         <Icon name="chevRight" className="text-muted" />
       </Link>

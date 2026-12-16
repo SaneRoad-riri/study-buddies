@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Icon } from "@/components/Icon";
+import { Icon, type IconName, isIconName } from "@/components/Icon";
 import { Mascot } from "@/components/Mascot";
 import { Field, Modal, SearchBox } from "@/components/ui";
 import {
   type FoundRoom,
   JOIN_MODES,
   type JoinMode,
+  type RoomLook,
   MAX_MEMBERS,
   MAX_OWNED,
   createRoom,
@@ -121,7 +122,7 @@ export function RoomPicker({ mini = false, onNavigate }: { mini?: boolean; onNav
         aria-label={`Room: ${room.name}. Switch rooms`}
         className={`flex w-full items-center gap-2.5 rounded-2xl border-[1.5px] border-line bg-surface text-left transition hover:border-accent ${mini ? "justify-center p-1.5" : "px-2.5 py-2"}`}
       >
-        <RoomBadge name={room.name} />
+        <RoomBadge room={room} />
         {!mini && (
           <>
             <span className="min-w-0 flex-1">
@@ -147,7 +148,7 @@ export function RoomPicker({ mini = false, onNavigate }: { mini?: boolean; onNav
                 }}
                 className={`flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left text-sm font-semibold ${r.id === room.id ? "bg-soft text-accent-ink" : "hover:bg-softer"}`}
               >
-                <RoomBadge name={r.name} size={28} />
+                <RoomBadge room={r} size={28} />
                 <span className="min-w-0 flex-1 truncate">{r.name}</span>
                 {r.role !== "member" && <span className="text-[11px] font-bold text-muted">{r.role === "owner" ? "Owner" : "Admin"}</span>}
                 {r.id === room.id && <Icon name="check" size={16} />}
@@ -168,17 +169,33 @@ export function RoomPicker({ mini = false, onNavigate }: { mini?: boolean; onNav
   );
 }
 
-const BADGE_COLORS = ["#7c6bd6", "#f08a5d", "#3fb68b", "#4a9be8", "#e8608a", "#e0a420", "#14b8a6"];
-export function RoomBadge({ name, size = 34 }: { name: string; size?: number }) {
-  const n = [...name].reduce((a, c) => a + c.charCodeAt(0), 0);
-  const letters = name.replace(/[^\p{L}\p{N}\s]/gu, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "R";
+/** Colors a room can have. The first ones match the app's pastel accents. */
+export const ROOM_COLORS = ["#7c6bd6", "#a78bfa", "#e8608a", "#f472b6", "#f08a5d", "#e0a420", "#3fb68b", "#14b8a6", "#4a9be8", "#64748b"];
+/** Logos to pick from (names in the Icon set). */
+export const ROOM_ICONS: IconName[] = ["books", "book", "notes", "cards", "quiz", "star", "sparkle", "flame", "trophy", "crown", "target", "coffee", "music", "headphones", "timer", "palette", "room", "chat", "rain", "pin"];
+
+const roomPhotoUrl = (path: string) => supabase.storage.from("theme").getPublicUrl(path).data.publicUrl;
+const defaultColor = (name: string) => ROOM_COLORS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % 7];
+export const roomInitials = (name: string) =>
+  name.replace(/[^\p{L}\p{N}\s]/gu, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "R";
+
+/** The room's photo, or its logo or initials on its color. `photoUrl` overrides the saved photo (for previews). */
+export function RoomBadge({ room, size = 34, photoUrl }: { room: RoomLook; size?: number; photoUrl?: string | null }) {
+  const color = room.color || defaultColor(room.name);
+  const photo = photoUrl !== undefined ? photoUrl : room.photo_path ? roomPhotoUrl(room.photo_path) : null;
+  const radius = Math.max(8, Math.round(size * 0.3));
+  if (photo)
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={photo} alt="" aria-hidden width={size} height={size} className="shrink-0 object-cover" style={{ width: size, height: size, borderRadius: radius, background: color }} />
+    );
   return (
     <span
-      className="grid shrink-0 place-items-center rounded-xl font-display font-bold text-white"
-      style={{ width: size, height: size, fontSize: size * 0.38, background: BADGE_COLORS[n % BADGE_COLORS.length] }}
+      className="grid shrink-0 place-items-center font-display font-bold text-white"
+      style={{ width: size, height: size, borderRadius: radius, fontSize: size * 0.38, background: color, ["--soft" as string]: "rgba(255,255,255,0.28)" }}
       aria-hidden
     >
-      {letters}
+      {room.icon && isIconName(room.icon) ? <Icon name={room.icon} size={Math.round(size * 0.58)} /> : roomInitials(room.name)}
     </span>
   );
 }
@@ -311,7 +328,7 @@ function FindRooms({ onDone }: { onDone: () => void }) {
         ) : (
           list.map((r) => (
             <div key={r.id} className="flex items-center gap-3 rounded-2xl border-[1.5px] border-line p-3">
-              <RoomBadge name={r.name} />
+              <RoomBadge room={r} />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-bold">{r.name}</p>
                 <p className="truncate text-xs text-muted">
@@ -367,7 +384,7 @@ export function RoomsHub({ first = false, onDone }: { first?: boolean; onDone?: 
                 onClick={() => switchRoom(r.id).then(() => router.push("/home"))}
                 className={`flex items-center gap-3 rounded-2xl border-[1.5px] p-3 text-left transition hover:border-accent ${r.id === room?.id ? "border-accent bg-soft" : "border-line"}`}
               >
-                <RoomBadge name={r.name} />
+                <RoomBadge room={r} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-bold">{r.name}</span>
                   <span className="block text-xs text-muted">{r.role === "owner" ? "You own it" : r.role === "admin" ? "You're an admin" : "Member"} · {JOIN_MODES[r.join_mode].label}</span>

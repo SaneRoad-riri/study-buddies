@@ -17,7 +17,13 @@ export type Room = {
   join_mode: JoinMode;
   created_at: string;
   role: Role;
+  color: string | null;
+  icon: string | null;
+  photo_path: string | null;
 };
+
+/** What a room badge needs: the name, plus the color, logo and photo the admins picked. */
+export type RoomLook = { name: string; color?: string | null; icon?: string | null; photo_path?: string | null };
 
 export const JOIN_MODES: Record<JoinMode, { label: string; hint: string }> = {
   invite: { label: "Invite link only", hint: "Only people with the link can join." },
@@ -28,6 +34,7 @@ export const JOIN_MODES: Record<JoinMode, { label: string; hint: string }> = {
 export const MAX_MEMBERS = 30;
 export const MAX_OWNED = 5;
 const ROOM_KEY = "sb-room";
+const LOOK_CHANNEL = "room-look";
 
 type State = { rooms: Room[]; currentId: string | null; ready: boolean };
 let state: State = { rooms: [], currentId: null, ready: false };
@@ -58,7 +65,7 @@ let loading: Promise<void> | null = null;
 export function loadRooms(userId: string, preferred?: string | null) {
   loadedFor = userId;
   loading = Promise.resolve(
-    supabase.from("room_members").select("role, rooms(id, name, description, owner_id, join_mode, created_at)").eq("user_id", userId),
+    supabase.from("room_members").select("role, rooms(id, name, description, owner_id, join_mode, created_at, color, icon, photo_path)").eq("user_id", userId),
   ).then(({ data, error }) => {
     if (error) {
       emit({ ready: true });
@@ -106,11 +113,17 @@ export function useRoomsLive(userId: string | undefined) {
       .channel(`my-rooms-${userId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "room_members", filter: `user_id=eq.${userId}` }, () => reloadRooms())
       .subscribe();
+    // an admin renamed a room or changed its photo or color: reload if it's one of ours
+    const look = supabase
+      .channel(LOOK_CHANNEL)
+      .on("broadcast", { event: "changed" }, ({ payload }) => state.rooms.some((r) => r.id === payload?.room) && reloadRooms())
+      .subscribe();
     const onVisible = () => document.visibilityState === "visible" && reloadRooms();
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
       supabase.removeChannel(ch);
+      supabase.removeChannel(look);
     };
   }, [userId]);
 }
@@ -136,7 +149,7 @@ export async function joinRoom(opts: { code?: string; room?: string; password?: 
   return { id: data as string };
 }
 
-export type FoundRoom = { id: string; name: string; description: string | null; join_mode: JoinMode; members: number; owner_name: string | null; joined: boolean };
+export type FoundRoom = { id: string; name: string; description: string | null; join_mode: JoinMode; members: number; owner_name: string | null; joined: boolean; color: string | null; icon: string | null; photo_path: string | null };
 export async function findRooms(q: string) {
   const { data } = await supabase.rpc("find_rooms", { q });
   return (data ?? []) as FoundRoom[];
@@ -144,7 +157,7 @@ export async function findRooms(q: string) {
 
 export async function roomByCode(code: string) {
   const { data } = await supabase.rpc("room_by_code", { code });
-  return ((data ?? []) as { id: string; name: string; members: number }[])[0] ?? null;
+  return ((data ?? []) as { id: string; name: string; members: number; color: string | null; icon: string | null; photo_path: string | null }[])[0] ?? null;
 }
 
 export async function leaveRoom(id: string) {
@@ -171,3 +184,13 @@ export async function roomCall(fn: string, args: Record<string, unknown>) {
 }
 
 export const inviteLink = (code: string) => `${window.location.origin}/?invite=${code}`;
+
+/** Save the room's name, color, logo and photo, and tell everyone's open tabs to refresh it. */
+export async function saveRoomLook(room: string, look: { name: string; color: string | null; icon: string | null; photo_path: string | null }) {
+  const r = await roomCall("update_room_look", { room, room_name: look.name, room_color: look.color, room_icon: look.icon, room_photo: look.photo_path });
+  if (r.error) return r;
+  // the room list listener (useRoomsLive) already has this channel open on every page
+  const ch = supabase.getChannels().find((c) => c.topic === `realtime:${LOOK_CHANNEL}`);
+  ch?.send({ type: "broadcast", event: "changed", payload: { room } });
+  return r;
+}
