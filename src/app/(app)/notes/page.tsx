@@ -390,9 +390,9 @@ export default function NotesPage() {
             <div className="sm:w-80"><SearchBox value={q} onChange={setQ} placeholder="Search notes" /></div>
             <ScopeToggle scope={scope} onChange={(s) => { setScope(s); setSubject(null); }} hasMine={subs.hasMine} />
             <div className="flex flex-wrap gap-1.5">
-              <button onClick={() => setSubject(null)} className={`rounded-full px-3 py-1 text-sm font-bold ${subject === null ? "bg-accent text-white" : "bg-softer text-accent-ink"}`}>All</button>
+              <button onClick={() => setSubject(null)} className={`rounded-full px-3 py-1 text-sm font-bold ${subject === null ? "bg-accent text-on-accent" : "bg-softer text-accent-ink"}`}>All</button>
               {subjects.map((s) => (
-                <button key={s} onClick={() => setSubject(s === subject ? null : s)} className={`rounded-full px-3 py-1 text-sm font-bold ${subject === s ? "bg-accent text-white" : "bg-softer text-accent-ink"}`}>{s}</button>
+                <button key={s} onClick={() => setSubject(s === subject ? null : s)} className={`rounded-full px-3 py-1 text-sm font-bold ${subject === s ? "bg-accent text-on-accent" : "bg-softer text-accent-ink"}`}>{s}</button>
               ))}
             </div>
           </div>

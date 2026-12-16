@@ -69,7 +69,7 @@ function CallTile({ t, me, now }: { t: Tile; me: boolean; now: number }) {
           <span className="size-2 animate-pulse rounded-full" style={{ background: tint }} /> LIVE
         </span>
       )}
-      {me && <span className="absolute right-3 top-3 rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold text-white">you</span>}
+      {me && <span className="absolute right-3 top-3 rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold text-on-accent">you</span>}
 
       <div className={`relative ${t.state === "studying" ? "study-bob" : ""}`}>
         <Face t={t} size={92} />
@@ -98,7 +98,7 @@ function CallTile({ t, me, now }: { t: Tile; me: boolean; now: number }) {
       </div>
 
       <p className="mt-4 max-w-full truncate font-display text-lg font-bold">{t.name}</p>
-      <p title={t.state === "offline" && t.lastSeen ? fullTime(t.lastSeen) : undefined} className="max-w-full truncate text-sm font-semibold" style={{ color: t.state === "studying" || t.state === "online" ? tint : "var(--muted)" }}>{label}</p>
+      <p title={t.state === "offline" && t.lastSeen ? fullTime(t.lastSeen) : undefined} className="max-w-full truncate text-sm font-semibold" style={{ color: t.state === "studying" || t.state === "online" ? `color-mix(in oklab, ${tint} 72%, var(--ink))` : "var(--muted)" }}>{label}</p>
       <p className="mt-1 text-xs text-muted">
         {t.endAt && (t.state === "studying" || t.state === "break") ? <Countdown endAt={t.endAt} /> : <>Today {fmtMinutes(t.today)}</>}
       </p>

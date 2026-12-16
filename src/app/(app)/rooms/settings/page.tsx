@@ -151,7 +151,7 @@ function RoomLookEditor() {
       <h2 className="font-display text-xl font-bold">Name, photo and color</h2>
       <div className="flex flex-wrap items-center gap-5 rounded-2xl bg-softer p-4">
         <RoomBadge room={preview} photoUrl={previewUrl} size={88} />
-        <div className="min-w-0 flex-1 space-y-2">
+        <div className="min-w-40 flex-1 space-y-2">
           <p className="truncate font-display text-lg font-bold">{preview.name}</p>
           <div className="flex flex-wrap items-center gap-2">
             <input ref={input} type="file" accept="image/*" className="hidden" onChange={(e) => pick(e.target.files)} />
@@ -343,7 +343,7 @@ function People() {
               <button
                 disabled={!!busy}
                 onClick={() => (confirm.kind === "owner" ? act("transfer_room", { member: confirm.m.id }, "owner") : act("remove_member", { member: confirm.m.id }, "remove"))}
-                className={`btn ${confirm.kind === "remove" ? "bg-[#f05a5a] text-white" : "btn-primary"} disabled:opacity-50`}
+                className={`btn ${confirm.kind === "remove" ? "bg-[#d93a3a] text-white" : "btn-primary"} disabled:opacity-50`}
               >
                 {confirm.kind === "owner" ? "Make owner" : "Remove"}
               </button>
@@ -400,7 +400,7 @@ function LeaveOrDelete() {
             </Field>
           )}
           <div className="flex gap-2">
-            <button disabled={ask === "delete" && typed.trim() !== room!.name} onClick={go} className="btn bg-[#f05a5a] text-white disabled:opacity-50">
+            <button disabled={ask === "delete" && typed.trim() !== room!.name} onClick={go} className="btn bg-[#d93a3a] text-white disabled:opacity-50">
               {ask === "delete" ? "Delete for everyone" : "Leave room"}
             </button>
             <button onClick={() => { setAsk(null); setTyped(""); }} className="btn btn-ghost">Cancel</button>

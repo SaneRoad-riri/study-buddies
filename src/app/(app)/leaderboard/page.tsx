@@ -41,7 +41,7 @@ export default function LeaderboardPage() {
         </div>
         <div className="flex rounded-full border-[1.5px] border-line bg-surface p-1">
           {RANGES.map((r) => (
-            <button key={r.id} onClick={() => setRange(r.id)} className={`rounded-full px-4 py-1.5 text-sm font-bold ${range === r.id ? "bg-accent text-white" : "text-muted"}`}>
+            <button key={r.id} onClick={() => setRange(r.id)} className={`rounded-full px-4 py-1.5 text-sm font-bold ${range === r.id ? "bg-accent text-on-accent" : "text-muted"}`}>
               {r.label}
             </button>
           ))}
@@ -83,7 +83,7 @@ export default function LeaderboardPage() {
                   <span className="grid w-8 place-items-center">{r.minutes > 0 ? <RankBadge rank={i + 1} size={30} /> : <span className="font-display text-lg font-bold text-muted">{i + 1}</span>}</span>
                   <Avatar name={name} url={r.avatar_url} emoji={r.avatar_emoji} accent={r.accent} size={40} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-bold">{name}{me && <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs text-white">you</span>}</p>
+                    <p className="truncate font-bold">{name}{me && <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs text-on-accent">you</span>}</p>
                     <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-softer">
                       <div className="h-full rounded-full" style={{ width: `${(r.minutes / max) * 100}%`, background: r.accent || "var(--accent)" }} />
                     </div>

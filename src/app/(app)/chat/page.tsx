@@ -499,6 +499,9 @@ function Chat({ roomId }: { roomId: string }) {
             if (bottom && newCount) setNewCount(0);
           }}
           className="absolute inset-0 overflow-y-auto px-3 py-4 sm:px-5"
+          tabIndex={0}
+          role="region"
+          aria-label="Messages"
         >
           <div className="flex min-h-full flex-col justify-end">
           {loading && <div className="pb-2"><LoadingList rows={6} bubbles /></div>}
@@ -572,7 +575,7 @@ function Chat({ roomId }: { roomId: string }) {
                           title={d.toLocaleString()}
                           onClick={() => setSelected((s) => (s === m.id ? null : m.id))}
                           onDoubleClick={() => toggleReaction(m, "heart")}
-                          className={`min-w-0 whitespace-pre-wrap break-words rounded-3xl px-4 py-2 transition-shadow ${mine ? "rounded-br-lg bg-accent text-white" : "rounded-bl-lg bg-softer"} ${
+                          className={`min-w-0 whitespace-pre-wrap break-words rounded-3xl px-4 py-2 transition-shadow ${mine ? "rounded-br-lg bg-accent text-on-accent" : "rounded-bl-lg bg-softer"} ${
                             flashId === m.id ? "ring-4 ring-accent/40" : ""
                           } ${m.card ? "space-y-1.5 px-2 py-2" : ""}`}
                         >
@@ -690,7 +693,7 @@ function Chat({ roomId }: { roomId: string }) {
           <button
             type="button"
             onClick={toBottom}
-            className="pop-in absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full bg-accent px-3 py-2 text-sm font-bold text-white shadow-lg hover:brightness-105"
+            className="pop-in absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full bg-accent px-3 py-2 text-sm font-bold text-on-accent shadow-lg hover:brightness-105"
             aria-label="Jump to the latest message"
           >
             {newCount > 0 && <span>{newCount} new</span>}
@@ -980,7 +983,7 @@ function SharePicker({ onPick, onClose }: { onPick: (c: ChatCard) => void; onClo
             key={x.kind}
             type="button"
             onClick={() => setTab(x.kind)}
-            className={`flex-1 rounded-full px-2 py-1.5 text-sm font-bold ${tab === x.kind ? "bg-accent text-white" : "bg-softer text-accent-ink hover:bg-soft"}`}
+            className={`flex-1 rounded-full px-2 py-1.5 text-sm font-bold ${tab === x.kind ? "bg-accent text-on-accent" : "bg-softer text-accent-ink hover:bg-soft"}`}
           >
             {x.label}
           </button>

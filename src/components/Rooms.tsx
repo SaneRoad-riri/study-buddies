@@ -34,7 +34,7 @@ export function Visibility({ isPrivate, onChange }: { isPrivate: boolean; onChan
       aria-pressed={isPrivate === priv}
       className={`flex flex-1 items-center gap-2.5 rounded-2xl border-[1.5px] px-3 py-2.5 text-left transition ${isPrivate === priv ? "border-accent bg-soft" : "border-line hover:bg-softer"}`}
     >
-      <span className={`grid size-8 shrink-0 place-items-center rounded-xl ${isPrivate === priv ? "bg-accent text-white" : "bg-softer text-muted"}`}><Icon name={icon} size={17} /></span>
+      <span className={`grid size-8 shrink-0 place-items-center rounded-xl ${isPrivate === priv ? "bg-accent text-on-accent" : "bg-softer text-muted"}`}><Icon name={icon} size={17} /></span>
       <span className="min-w-0">
         <span className="block truncate text-sm font-bold">{title}</span>
         <span className="block truncate text-xs text-muted">{sub}</span>
@@ -119,7 +119,7 @@ export function RoomPicker({ mini = false, onNavigate }: { mini?: boolean; onNav
         aria-expanded={open}
         aria-haspopup="menu"
         title={mini ? room.name : undefined}
-        aria-label={`Room: ${room.name}. Switch rooms`}
+        aria-label={mini ? `Room: ${room.name}. Switch rooms` : undefined}
         className={`flex w-full items-center gap-2.5 rounded-2xl border-[1.5px] border-line bg-surface text-left transition hover:border-accent ${mini ? "justify-center p-1.5" : "px-2.5 py-2"}`}
       >
         <RoomBadge room={room} />
@@ -398,7 +398,7 @@ export function RoomsHub({ first = false, onDone }: { first?: boolean; onDone?: 
       <section className="card p-6">
         <div className="flex flex-wrap gap-1.5" role="tablist">
           {tabs.map((t) => (
-            <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`rounded-full px-4 py-1.5 text-sm font-bold ${tab === t.id ? "bg-accent text-white" : "bg-softer text-accent-ink"}`}>
+            <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`rounded-full px-4 py-1.5 text-sm font-bold ${tab === t.id ? "bg-accent text-on-accent" : "bg-softer text-accent-ink"}`}>
               {t.label}
             </button>
           ))}

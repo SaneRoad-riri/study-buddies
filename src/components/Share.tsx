@@ -60,7 +60,7 @@ export function CardView({ card, mine = false, compact = false, preview = false 
         {card.sub && <span className="block truncate text-xs text-muted">{card.sub}</span>}
       </span>
       {!compact && !preview && (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent px-3 py-1.5 text-xs font-bold text-white transition group-hover:gap-1.5">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent px-3 py-1.5 text-xs font-bold text-on-accent transition group-hover:gap-1.5">
           {m.action} <Icon name="arrowRight" size={13} />
         </span>
       )}

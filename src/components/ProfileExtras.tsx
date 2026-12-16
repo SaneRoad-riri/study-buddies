@@ -1,5 +1,6 @@
 "use client";
 
+import { readableOn } from "@/lib/theme";
 import { useRooms } from "@/lib/room";
 import { useEffect, useState } from "react";
 import { useMe } from "@/components/AppShell";
@@ -41,14 +42,16 @@ export function MySubjects() {
               <button
                 onClick={() => toggleMySubject(s.id, !on)}
                 aria-pressed={on}
-                className={`inline-flex items-center gap-1.5 py-1.5 pl-3.5 pr-2 text-sm font-bold ${on ? "text-white" : "text-muted hover:text-ink"}`}
+                className={`inline-flex items-center gap-1.5 py-1.5 pl-3.5 pr-2 text-sm font-bold ${on ? "" : "text-muted hover:text-ink"}`}
+                style={on ? { color: readableOn(c) } : undefined}
               >
                 {on ? <Icon name="check" size={14} /> : <span className="size-2.5 rounded-full" style={{ background: c }} />}
                 {s.name}
               </button>
               <button
                 onClick={() => setEditing(s)}
-                className={`mr-1 grid size-6 place-items-center rounded-full ${on ? "text-white/80 hover:bg-white/20" : "text-muted hover:bg-softer"}`}
+                className={`mr-1 grid size-6 place-items-center rounded-full ${on ? "opacity-80 hover:bg-white/20" : "text-muted hover:bg-softer"}`}
+                style={on ? { color: readableOn(c) } : undefined}
                 aria-label={`Edit ${s.name}`}
               >
                 <Icon name="palette" size={14} />
@@ -140,7 +143,7 @@ function EditSubject({ subject, onClose }: { subject: Subject; onClose: () => vo
         <div>
           <p className="text-xs font-bold tracking-widest text-muted">MERGE A DUPLICATE</p>
           <div className="mt-2 flex gap-2">
-            <select value={into} onChange={(e) => setInto(e.target.value ? Number(e.target.value) : "")} className="input flex-1">
+            <select aria-label="Merge into another subject" value={into} onChange={(e) => setInto(e.target.value ? Number(e.target.value) : "")} className="input flex-1">
               <option value="">Merge &quot;{current.name}&quot; into...</option>
               {subs.all.filter((x) => x.id !== subject.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
@@ -281,11 +284,11 @@ export function Notifications() {
         {profile.quiet_start != null && (
           <div className="mt-3 flex flex-wrap items-center gap-2 text-sm font-semibold text-muted">
             From
-            <select value={profile.quiet_start} onChange={(e) => setPref({ quiet_start: Number(e.target.value) })} className="input w-auto py-1.5">
+            <select aria-label="Quiet hours start" value={profile.quiet_start} onChange={(e) => setPref({ quiet_start: Number(e.target.value) })} className="input w-auto py-1.5">
               {HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
             </select>
             to
-            <select value={profile.quiet_end ?? 7} onChange={(e) => setPref({ quiet_end: Number(e.target.value) })} className="input w-auto py-1.5">
+            <select aria-label="Quiet hours end" value={profile.quiet_end ?? 7} onChange={(e) => setPref({ quiet_end: Number(e.target.value) })} className="input w-auto py-1.5">
               {HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
             </select>
           </div>

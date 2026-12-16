@@ -258,7 +258,7 @@ export function ScopeToggle({ scope, onChange, hasMine }: { scope: "mine" | "all
         ))}
       </div>
       {scope === "mine" && !hasMine && (
-        <a href="/profile#subjects" className="text-xs font-bold text-accent-ink underline underline-offset-2">Pick your subjects</a>
+        <a href="/profile#subjects" className="inline-block py-1 text-xs font-bold text-accent-ink underline underline-offset-2">Pick your subjects</a>
       )}
     </div>
   );

@@ -199,7 +199,7 @@ export default function TimerPage() {
                 key={p}
                 onClick={() => !running && switchTo(p)}
                 disabled={running}
-                className={`rounded-full px-4 py-2 text-sm font-bold transition ${phase === p ? "bg-accent text-white" : "bg-softer text-accent-ink hover:bg-soft"} disabled:cursor-not-allowed`}
+                className={`rounded-full px-4 py-2 text-sm font-bold transition ${phase === p ? "bg-accent text-on-accent" : "bg-softer text-accent-ink hover:bg-soft"} disabled:cursor-not-allowed`}
               >
                 {LABEL[p]}
               </button>

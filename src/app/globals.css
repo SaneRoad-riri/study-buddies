@@ -3,6 +3,8 @@
 /* Every color is derived from one --accent, so any color the user picks works. */
 :root {
   --accent: #7c6bd6;
+  /* Text on accent-filled things. Set from JS to white or dark ink, whichever reads better. */
+  --on-accent: #ffffff;
   --paper: #fbf9f5;
   --card: #ffffff;
   --ink: #26232e;
@@ -11,9 +13,9 @@
   --surface-2: color-mix(in oklab, var(--accent) 5%, var(--card));
   --soft: color-mix(in oklab, var(--accent) 22%, var(--card));
   --softer: color-mix(in oklab, var(--accent) 12%, var(--card));
-  --accent-ink: color-mix(in oklab, var(--accent) 70%, var(--ink));
+  --accent-ink: color-mix(in oklab, var(--accent) 52%, var(--ink));
   --text: var(--ink);
-  --muted: color-mix(in oklab, var(--ink) 58%, var(--card));
+  --muted: color-mix(in oklab, var(--ink) 63%, var(--card));
   --line: color-mix(in oklab, var(--ink) 12%, var(--card));
   --peach: #fbe3d6;
   --mint: #dcf1e5;
@@ -39,6 +41,7 @@
   --color-softer: var(--softer);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
+  --color-on-accent: var(--on-accent);
   --color-ink: var(--text);
   --color-muted: var(--muted);
   --color-line: var(--line);
@@ -54,6 +57,18 @@ html {
 }
 html[data-mode="dark"] {
   color-scheme: dark;
+}
+
+/* Let grid columns shrink on small phones: long names truncate instead of pushing the page sideways. */
+@layer base {
+  /* Keyboard focus ring in the theme color (only shows for keyboard, not taps or clicks). */
+  :focus-visible {
+    outline: 2.5px solid var(--accent);
+    outline-offset: 2px;
+  }
+  main .grid > * {
+    min-width: 0;
+  }
 }
 
 body {
@@ -83,7 +98,7 @@ body {
 }
 .btn-primary {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   box-shadow: 0 4px 0 color-mix(in oklab, var(--accent) 70%, black);
 }
 .btn-primary:hover {
@@ -235,4 +250,57 @@ body {
   .skeleton {
     animation: none;
   }
+}
+
+/* ---- scroll bars ----
+   Soft pill thumbs tinted from --accent, so they follow the theme color and dark mode.
+   Chrome, Edge and Firefox use the standard properties; Safari uses the ::-webkit ones.
+   Phones keep their own overlay bars, which already disappear when you stop scrolling. */
+:root {
+  --scroll-thumb: color-mix(in oklab, var(--accent) 32%, var(--card));
+  --scroll-thumb-hover: color-mix(in oklab, var(--accent) 60%, var(--card));
+}
+[data-mode="dark"] {
+  --scroll-thumb: color-mix(in oklab, var(--accent) 38%, var(--card));
+  --scroll-thumb-hover: color-mix(in oklab, var(--accent) 65%, var(--card));
+}
+html {
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+* {
+  scrollbar-width: thin;
+}
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb);
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+    min-height: 40px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scroll-thumb-hover);
+    background-clip: padding-box;
+  }
+}
+/* Thumb darkens while you hover the area you can scroll (Chrome, Edge, Firefox). */
+@media (hover: hover) {
+  :where(.overflow-y-auto, .overflow-auto, .overflow-x-auto):hover {
+    scrollbar-color: var(--scroll-thumb-hover) transparent;
+  }
+}
+/* For sideways strips of chips where a bar would look cluttered. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

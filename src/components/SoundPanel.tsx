@@ -112,7 +112,7 @@ export function SoundPanel() {
           <>
             <div className="mt-2 flex items-center gap-2">
               <button onClick={() => playTrack(music.index - 1, p.musicVol)} className="grid size-9 place-items-center rounded-full hover:bg-softer" aria-label="Previous"><Icon name="prev" size={18} /></button>
-              <button onClick={() => toggleMusic(p.musicVol)} className="grid size-11 place-items-center rounded-full bg-accent text-white" aria-label={music.playing ? "Pause music" : "Play music"}>
+              <button onClick={() => toggleMusic(p.musicVol)} className="grid size-11 place-items-center rounded-full bg-accent text-on-accent" aria-label={music.playing ? "Pause music" : "Play music"}>
                 <Icon name={music.playing ? "pause" : "play"} size={18} />
               </button>
               <button onClick={() => playTrack(music.index + 1, p.musicVol)} className="grid size-9 place-items-center rounded-full hover:bg-softer" aria-label="Next"><Icon name="skip" size={18} /></button>

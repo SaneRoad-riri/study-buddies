@@ -350,6 +350,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Wallpaper />
       <div className="flex min-h-screen">
         <aside
+          aria-label="Sidebar"
           className={`sticky top-0 hidden h-screen shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r-[1.5px] border-line bg-surface transition-[width] duration-200 md:flex ${mini ? "w-[84px] px-3 py-5" : "w-64 p-5"}`}
         >
           <div className={`mb-6 flex items-center ${mini ? "flex-col gap-3" : "gap-2"}`}>
@@ -367,7 +368,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
           <div className="mb-4"><RoomPicker mini={mini} /></div>
-          <nav className="flex flex-col gap-0.5">
+          <nav aria-label="Main" className="flex flex-col gap-0.5">
             {nav.map((n) => (
               <Link
                 key={n.label}
@@ -416,7 +417,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 function Badge({ n, className = "" }: { n: number; className?: string }) {
-  return <span className={`grid h-5 min-w-5 place-items-center rounded-full bg-[#f05a5a] px-1.5 text-[11px] font-bold leading-none text-white ${className}`}>{n > 99 ? "99+" : n}</span>;
+  return <span className={`grid h-5 min-w-5 place-items-center rounded-full bg-[#d93a3a] px-1.5 text-[11px] font-bold leading-none text-white ${className}`}>{n > 99 ? "99+" : n}</span>;
 }
 
 /** The admin's background behind every page, when she picks "Everywhere". Faded so pages stay readable. */
@@ -460,7 +461,7 @@ function MobileNav({ path, unread, nav }: { path: string; unread: number; nav: t
           </div>
         </div>
       )}
-      <nav className="fixed inset-x-3 bottom-3 z-40 flex justify-around rounded-full border-[1.5px] border-line bg-surface/95 p-1.5 shadow-lg backdrop-blur md:hidden">
+      <nav aria-label="Main (mobile)" className="fixed inset-x-3 bottom-3 z-40 flex justify-around rounded-full border-[1.5px] border-line bg-surface/95 p-1.5 shadow-lg backdrop-blur md:hidden">
         {nav.filter((n) => n.mobile).map((n) => (
           <Link key={n.label} href={n.href} onClick={() => setOpen(false)} className={`relative flex flex-1 flex-col items-center rounded-full py-1.5 text-[11px] font-bold ${path === n.href ? "bg-soft text-accent-ink" : "text-muted"}`}>
             <Icon name={n.icon} size={22} />
@@ -474,7 +475,7 @@ function MobileNav({ path, unread, nav }: { path: string; unread: number; nav: t
           className={`relative flex flex-1 flex-col items-center rounded-full py-1.5 text-[11px] font-bold ${open || inMore ? "bg-soft text-accent-ink" : "text-muted"}`}
         >
           <Icon name={open ? "close" : "more"} size={22} />
-          {unread > 0 && !open && <span className="absolute right-[26%] top-1 h-2.5 w-2.5 rounded-full bg-[#f05a5a] ring-2 ring-surface" />}
+          {unread > 0 && !open && <span className="absolute right-[26%] top-1 h-2.5 w-2.5 rounded-full bg-[#d93a3a] ring-2 ring-surface" />}
           More
         </button>
       </nav>
@@ -484,7 +485,7 @@ function MobileNav({ path, unread, nav }: { path: string; unread: number; nav: t
 
 function ShellSkeleton() {
   return (
-    <div className="flex min-h-screen" aria-busy="true" aria-label="Loading">
+    <div className="flex min-h-screen" role="status" aria-busy="true" aria-label="Loading">
       <div className="hidden w-64 shrink-0 flex-col gap-3 border-r-[1.5px] border-line bg-surface p-5 md:flex">
         <div className="mb-4 flex items-center gap-2.5"><div className="rounded-2xl bg-softer p-1"><Mascot size={34} /></div><div className="skeleton h-5 w-28" /></div>
         {Array.from({ length: 9 }, (_, i) => <div key={i} className="skeleton h-9 rounded-2xl" />)}
