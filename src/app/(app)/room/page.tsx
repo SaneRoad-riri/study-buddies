@@ -98,7 +98,7 @@ function CallTile({ t, me, now }: { t: Tile; me: boolean; now: number }) {
       </div>
 
       <p className="mt-4 max-w-full truncate font-display text-lg font-bold">{t.name}</p>
-      <p title={t.state === "offline" && t.lastSeen ? fullTime(t.lastSeen) : undefined} className="max-w-full truncate text-sm font-semibold" style={{ color: t.state === "studying" || t.state === "online" ? tint : "var(--muted)" }}>{label}</p>
+      <p title={t.state === "offline" && t.lastSeen ? fullTime(t.lastSeen) : undefined} className="max-w-full truncate text-sm font-semibold" style={{ color: t.state === "studying" || t.state === "online" ? `color-mix(in oklab, ${tint} 72%, var(--ink))` : "var(--muted)" }}>{label}</p>
       <p className="mt-1 text-xs text-muted">
         {t.endAt && (t.state === "studying" || t.state === "break") ? <Countdown endAt={t.endAt} /> : <>Today {fmtMinutes(t.today)}</>}
       </p>

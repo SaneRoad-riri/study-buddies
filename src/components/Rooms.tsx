@@ -119,7 +119,7 @@ export function RoomPicker({ mini = false, onNavigate }: { mini?: boolean; onNav
         aria-expanded={open}
         aria-haspopup="menu"
         title={mini ? room.name : undefined}
-        aria-label={`Room: ${room.name}. Switch rooms`}
+        aria-label={mini ? `Room: ${room.name}. Switch rooms` : undefined}
         className={`flex w-full items-center gap-2.5 rounded-2xl border-[1.5px] border-line bg-surface text-left transition hover:border-accent ${mini ? "justify-center p-1.5" : "px-2.5 py-2"}`}
       >
         <RoomBadge room={room} />

@@ -499,6 +499,9 @@ function Chat({ roomId }: { roomId: string }) {
             if (bottom && newCount) setNewCount(0);
           }}
           className="absolute inset-0 overflow-y-auto px-3 py-4 sm:px-5"
+          tabIndex={0}
+          role="region"
+          aria-label="Messages"
         >
           <div className="flex min-h-full flex-col justify-end">
           {loading && <div className="pb-2"><LoadingList rows={6} bubbles /></div>}

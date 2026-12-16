@@ -159,7 +159,7 @@ function ConfirmDelete({ onDelete, label }: { onDelete: () => Promise<void>; lab
     );
   return (
     <span className="flex items-center gap-1 text-xs font-bold">
-      <button onClick={() => onDelete().then(() => setAsk(false))} className="rounded-full bg-[#f05a5a] px-2.5 py-1 text-white">Delete</button>
+      <button onClick={() => onDelete().then(() => setAsk(false))} className="rounded-full bg-[#d93a3a] px-2.5 py-1 text-white">Delete</button>
       <button onClick={() => setAsk(false)} className="rounded-full px-2 py-1 text-muted hover:bg-softer">Keep</button>
     </span>
   );

@@ -140,7 +140,7 @@ function EditSubject({ subject, onClose }: { subject: Subject; onClose: () => vo
         <div>
           <p className="text-xs font-bold tracking-widest text-muted">MERGE A DUPLICATE</p>
           <div className="mt-2 flex gap-2">
-            <select value={into} onChange={(e) => setInto(e.target.value ? Number(e.target.value) : "")} className="input flex-1">
+            <select aria-label="Merge into another subject" value={into} onChange={(e) => setInto(e.target.value ? Number(e.target.value) : "")} className="input flex-1">
               <option value="">Merge &quot;{current.name}&quot; into...</option>
               {subs.all.filter((x) => x.id !== subject.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
@@ -281,11 +281,11 @@ export function Notifications() {
         {profile.quiet_start != null && (
           <div className="mt-3 flex flex-wrap items-center gap-2 text-sm font-semibold text-muted">
             From
-            <select value={profile.quiet_start} onChange={(e) => setPref({ quiet_start: Number(e.target.value) })} className="input w-auto py-1.5">
+            <select aria-label="Quiet hours start" value={profile.quiet_start} onChange={(e) => setPref({ quiet_start: Number(e.target.value) })} className="input w-auto py-1.5">
               {HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
             </select>
             to
-            <select value={profile.quiet_end ?? 7} onChange={(e) => setPref({ quiet_end: Number(e.target.value) })} className="input w-auto py-1.5">
+            <select aria-label="Quiet hours end" value={profile.quiet_end ?? 7} onChange={(e) => setPref({ quiet_end: Number(e.target.value) })} className="input w-auto py-1.5">
               {HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
             </select>
           </div>
