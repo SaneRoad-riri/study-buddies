@@ -304,3 +304,17 @@ html {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* focus mode over a lofi scene: light text and see-through buttons (not inside the picker card) */
+.lofi-on { color: #fff; }
+.lofi-on > p { text-shadow: 0 2px 18px rgba(20, 16, 40, 0.55); }
+.lofi-on .text-muted:not(.card *) { color: rgba(255, 255, 255, 0.82); }
+.lofi-on .text-accent-ink:not(.card *) { color: color-mix(in oklab, var(--accent) 35%, white); }
+.lofi-on .btn-ghost:not(.card *) {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+  backdrop-filter: blur(8px);
+}
+.lofi-on .btn-ghost:not(.card *):hover { background: rgba(255, 255, 255, 0.26); }
+.lofi-on .bg-soft:not(.card *) { background: rgba(255, 255, 255, 0.25); }

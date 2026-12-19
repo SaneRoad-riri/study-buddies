@@ -11,6 +11,8 @@ import { SoundPanel } from "@/components/SoundPanel";
 import { playAlarm } from "@/lib/sound";
 import { TIMER_EVENT, TIMER_KEY } from "@/lib/presence";
 import { fmtMinutes, startOfDay, startOfWeek } from "@/lib/time";
+import { LofiScene, SCENES, ScenePreview, useFocusBg, type FocusBg, type SceneId } from "@/components/LofiScenes";
+import { BackdropMedia, fileUrl, isVideo, useSquadTheme } from "@/lib/squadTheme";
 
 type Phase = "focus" | "short" | "long";
 const LABEL: Record<Phase, string> = { focus: "Focus", short: "Short break", long: "Long break" };
@@ -335,10 +337,22 @@ function FocusMode(p: {
 }) {
   const { onClose, running, onStart, onPause } = p;
   const [calm, setCalm] = useState(false); // hide the controls after a few still seconds
+  const [bg, setBg] = useFocusBg();
+  const [picking, setPicking] = useState(false);
+  const { media } = useSquadTheme();
+  const roomBgs = media.filter((m) => m.kind === "background");
+  const roomBg = bg.startsWith("media:") ? roomBgs.find((m) => `media:${m.id}` === bg) ?? null : null;
+  // an uploaded background that was deleted falls back to the first drawn scene
+  const shown: FocusBg = bg.startsWith("media:") && !roomBg ? "rain" : bg;
+  const scene = SCENES.some((s) => s.id === shown) ? (shown as SceneId) : null;
+  const lofi = !!scene || !!roomBg;
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        if (picking) setPicking(false);
+        else onClose();
+      }
       if (e.key === " " && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault();
         if (running) onPause();
@@ -352,7 +366,7 @@ function FocusMode(p: {
       window.removeEventListener("keydown", key);
       document.body.style.overflow = prev;
     };
-  }, [onClose, running, onStart, onPause]);
+  }, [onClose, running, onStart, onPause, picking]);
 
   useEffect(() => {
     if (!running) return;
@@ -372,37 +386,81 @@ function FocusMode(p: {
       window.removeEventListener("keydown", wake);
     };
   }, [running]);
-  const hidden = calm && running;
+  const hidden = calm && running && !picking;
 
   return (
     <div
       role="dialog"
       aria-label="Focus mode"
-      className={`fixed inset-0 z-[70] flex flex-col items-center justify-center overflow-hidden px-6 text-center ${hidden ? "cursor-none" : ""}`}
-      style={{ background: p.phase === "focus" ? "radial-gradient(circle at 50% 35%, var(--softer), var(--bg) 70%)" : "radial-gradient(circle at 50% 35%, var(--mint), var(--bg) 75%)" }}
+      className={`fixed inset-0 z-[70] flex flex-col items-center justify-center overflow-hidden px-6 text-center ${hidden ? "cursor-none" : ""} ${lofi ? "lofi-on" : ""}`}
+      style={lofi ? { background: "#1d1a33" } : { background: p.phase === "focus" ? "radial-gradient(circle at 50% 35%, var(--softer), var(--bg) 70%)" : "radial-gradient(circle at 50% 35%, var(--mint), var(--bg) 75%)" }}
     >
+      {lofi && (
+        <div className="pointer-events-none absolute inset-0 -z-0" aria-hidden={!scene}>
+          {scene ? <LofiScene id={scene} /> : roomBg && <BackdropMedia media={roomBg} />}
+          {/* a soft shade in the middle so the clock stays easy to read on any scene */}
+          <div className="absolute inset-0" style={{ background: "radial-gradient(ellipse at 50% 50%, rgba(20,16,40,.55), rgba(20,16,40,.15) 70%)" }} />
+        </div>
+      )}
+      <button
+        onClick={() => setPicking((v) => !v)}
+        aria-expanded={picking}
+        aria-label="Background"
+        className={`btn btn-ghost absolute left-4 top-4 z-10 transition-opacity duration-500 sm:left-6 sm:top-6 ${hidden ? "pointer-events-none opacity-0" : ""}`}
+      >
+        <Icon name="image" size={16} /> <span className="hidden sm:inline">Background</span>
+      </button>
+      {picking && (
+        <div className="card absolute inset-x-4 top-20 z-20 mx-auto max-w-2xl p-4 text-left text-[var(--text)] shadow-xl sm:top-24" role="dialog" aria-label="Choose a background">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-display text-lg font-bold">Focus background</p>
+            <button onClick={() => setPicking(false)} className="grid size-9 place-items-center rounded-full hover:bg-softer" aria-label="Close"><Icon name="close" size={18} /></button>
+          </div>
+          <div className="mt-3 grid max-h-[55vh] grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3">
+            <BgTile label="Plain" on={shown === "plain"} onClick={() => setBg("plain")}>
+              <div className="size-full" style={{ background: "radial-gradient(circle at 50% 35%, var(--softer), var(--bg) 70%)" }} />
+            </BgTile>
+            {SCENES.map((s) => (
+              <BgTile key={s.id} label={s.label} on={shown === s.id} onClick={() => setBg(s.id)}>
+                <ScenePreview id={s.id} />
+              </BgTile>
+            ))}
+            {roomBgs.map((m) => (
+              <BgTile key={m.id} label={m.title || "Room background"} on={shown === `media:${m.id}`} onClick={() => setBg(`media:${m.id}`)}>
+                {isVideo(m) ? (
+                  <video src={fileUrl(m.path)} muted playsInline preload="metadata" className="size-full object-cover" />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={fileUrl(m.path)} alt="" className="size-full object-cover" />
+                )}
+              </BgTile>
+            ))}
+          </div>
+          <p className="mt-3 text-xs text-muted">Saved on this device. {roomBgs.length ? "Pictures your room admin added in Room theme show up here too." : "Your room admin can add more pictures, GIFs or videos in Room theme."}</p>
+        </div>
+      )}
       <button
         onClick={onClose}
-        className={`btn btn-ghost absolute right-4 top-4 transition-opacity duration-500 sm:right-6 sm:top-6 ${hidden ? "pointer-events-none opacity-0" : ""}`}
+        className={`btn btn-ghost absolute right-4 top-4 z-10 transition-opacity duration-500 sm:right-6 sm:top-6 ${hidden ? "pointer-events-none opacity-0" : ""}`}
       >
         <Icon name="shrink" size={16} /> Exit focus mode
       </button>
 
-      <div className={running ? "floaty" : ""}>
+      <div className={`relative ${running ? "floaty" : ""}`}>
         <Mascot size={72} mood={p.phase === "focus" ? (running ? "happy" : "wow") : "sleepy"} />
       </div>
-      <p className="mt-4 text-sm font-bold uppercase tracking-[0.2em] text-accent-ink">
+      <p className="relative mt-4 text-sm font-bold uppercase tracking-[0.2em] text-accent-ink">
         {LABEL[p.phase]} · round {p.round} of 4
       </p>
-      <p className="font-display text-[clamp(5rem,22vw,14rem)] font-bold leading-none tabular-nums">{p.time}</p>
-      {p.phase === "focus" && p.subject && <p className="mt-2 max-w-xl truncate text-xl font-semibold text-muted">{p.subject}</p>}
-      {p.phase !== "focus" && <p className="mt-2 text-xl font-semibold text-muted">Stretch, drink some water, rest your eyes.</p>}
+      <p className="relative font-display text-[clamp(5rem,22vw,14rem)] font-bold leading-none tabular-nums">{p.time}</p>
+      {p.phase === "focus" && p.subject && <p className="relative mt-2 max-w-xl truncate text-xl font-semibold text-muted">{p.subject}</p>}
+      {p.phase !== "focus" && <p className="relative mt-2 text-xl font-semibold text-muted">Stretch, drink some water, rest your eyes.</p>}
 
-      <div className="mt-8 h-2 w-full max-w-md overflow-hidden rounded-full bg-soft">
+      <div className="relative mt-8 h-2 w-full max-w-md overflow-hidden rounded-full bg-soft">
         <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${Math.round(p.pct * 100)}%` }} />
       </div>
 
-      <div className={`mt-10 flex flex-wrap justify-center gap-3 transition-opacity duration-500 ${hidden ? "pointer-events-none opacity-0" : ""}`}>
+      <div className={`relative mt-10 flex flex-wrap justify-center gap-3 transition-opacity duration-500 ${hidden ? "pointer-events-none opacity-0" : ""}`}>
         {running ? (
           <button onClick={onPause} className="btn btn-primary min-w-36"><Icon name="pause" size={18} /> Pause</button>
         ) : (
@@ -412,9 +470,18 @@ function FocusMode(p: {
           <button onClick={p.onStop} className="btn btn-ghost">{p.phase === "focus" ? <><Icon name="stop" size={16} /> Stop &amp; save</> : <><Icon name="skip" size={16} /> Skip break</>}</button>
         )}
       </div>
-      <p className={`mt-4 text-xs text-muted transition-opacity duration-500 ${hidden ? "opacity-0" : ""}`}>Space to pause or resume · Esc to leave</p>
+      <p className={`relative mt-4 text-xs text-muted transition-opacity duration-500 ${hidden ? "opacity-0" : ""}`}>Space to pause or resume · Esc to leave</p>
 
       {p.toast && <div className="absolute inset-x-0 bottom-8 mx-auto w-fit rounded-full bg-ink px-4 py-2 text-sm font-bold text-bg shadow-lg">{p.toast}</div>}
     </div>
+  );
+}
+
+function BgTile({ label, on, onClick, children }: { label: string; on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button onClick={onClick} aria-pressed={on} className="group text-left">
+      <div className={`aspect-video overflow-hidden rounded-2xl border-[3px] transition ${on ? "border-accent" : "border-transparent group-hover:border-line"}`}>{children}</div>
+      <p className={`mt-1 truncate text-xs font-bold ${on ? "text-accent-ink" : "text-muted"}`}>{label}</p>
+    </button>
   );
 }
